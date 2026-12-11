@@ -1,6 +1,20 @@
 import axios from 'axios';
 
-export const api = axios.create({ baseURL: '/api', withCredentials: true });
+/**
+ * Where the API lives.
+ * - Not set (local dev, or frontend and API on the same domain): "/api", same origin.
+ *   In dev, Vite forwards /api to the backend (see vite.config.js).
+ * - Set (frontend and API on different domains): VITE_API_URL=https://api.example.com
+ *   ("/api" is added if missing). It is read at build time, so rebuild after changing it.
+ */
+function apiBaseUrl() {
+  const url = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
+  if (!url) return '/api';
+  return url.endsWith('/api') ? url : `${url}/api`;
+}
+
+export const API_BASE_URL = apiBaseUrl();
+export const api = axios.create({ baseURL: API_BASE_URL, withCredentials: true });
 
 // Session expired or signed out in another tab: go to the login page instead of showing errors.
 api.interceptors.response.use(undefined, (err) => {

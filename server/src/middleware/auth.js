@@ -11,8 +11,8 @@ export function signToken(user) {
 
 export const cookieOptions = {
   httpOnly: true,
-  sameSite: 'lax',
-  secure: env.isProd,
+  sameSite: env.cookieSameSite,
+  secure: env.isProd || env.cookieSameSite === 'none', // browsers require Secure with SameSite=None
   maxAge: 7 * 24 * 60 * 60 * 1000,
 };
 

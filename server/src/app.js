@@ -10,8 +10,15 @@ import { errorHandler, notFound } from './middleware/errorHandler.js';
 export const app = express();
 
 app.disable('x-powered-by');
+if (env.trustProxy) app.set('trust proxy', env.trustProxy); // real client IPs for the login rate limit
 app.use(helmet());
-app.use(cors({ origin: env.clientUrl, credentials: true }));
+app.use(
+  cors({
+    origin: env.clientUrls.length === 1 ? env.clientUrls[0] : env.clientUrls,
+    credentials: true,
+    exposedHeaders: ['Content-Disposition'], // lets the frontend read download file names
+  })
+);
 app.use(express.json({ limit: '1mb' }));
 app.use(cookieParser());
 if (!env.isProd) app.use(morgan('dev'));

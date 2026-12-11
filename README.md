@@ -32,6 +32,38 @@ Header names are matched flexibly (e.g. `Mobile`, `Phone No`, `Branch`, `Dept`),
 - Re-importing updates profile fields only. It never changes a student's internship status.
 - Values are cleaned: `3rd year` becomes 3, `BSC CS` becomes Computer Science, names are title-cased, invalid emails are dropped with a warning.
 
+## Deployment
+
+The frontend finds the API through `VITE_API_URL` (see `client/.env.example`). It is read when you run `npm run build`, so rebuild after changing it.
+
+### Option A: same domain (recommended)
+Serve `client/dist` and the API from one domain, with Nginx (or similar) forwarding `/api` to Node.
+- client: leave `VITE_API_URL` empty, then run `npm run build`
+- server `.env`: `NODE_ENV=production`, `CLIENT_URL=https://portal.reveforge.com`, `COOKIE_SAMESITE=lax`
+
+### Option B: separate domains
+For example, the frontend at `https://portal.reveforge.com` and the API at `https://api.reveforge.com`.
+- client `.env.production`: `VITE_API_URL=https://api.reveforge.com`, then run `npm run build`
+- server `.env`: `NODE_ENV=production`, `CLIENT_URL=https://portal.reveforge.com`
+- `COOKIE_SAMESITE`:
+  - `lax` when both are subdomains of one domain, as above (works in every browser).
+  - `none` only for unrelated domains (e.g. `*.vercel.app` + `*.onrender.com`). HTTPS is required, and some browsers (Safari, Chrome with third-party cookies blocked) may block the login cookie, so prefer subdomains of your own domain.
+
+### Server settings for production
+| Variable | Meaning |
+|---|---|
+| `NODE_ENV=production` | Secure (HTTPS-only) cookies, quieter logs |
+| `CLIENT_URL` | Frontend address(es) allowed by CORS, comma-separated, no trailing slash |
+| `COOKIE_SAMESITE` | `lax` (default) or `none` (unrelated domains, HTTPS only) |
+| `TRUST_PROXY` | Number of proxies in front of Node; defaults to `1` in production |
+| `JWT_SECRET` | Long random string; never reuse the development one |
+
+### Single-page app routing
+Pages like `/days/123` are handled by React, so the static host must serve `index.html` for unknown paths.
+- Nginx: `try_files $uri /index.html;`
+- Vercel: add a rewrite to `/index.html`
+- Netlify: add `public/_redirects` containing `/* /index.html 200`
+
 ## Status
 
 - [x] Phase 1–2: auth (admin/evaluator), colleges, students, CSV import with preview, search & filters, dashboard

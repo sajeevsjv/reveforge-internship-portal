@@ -41,6 +41,14 @@ export async function studentScorecard(req, res) {
     .populate('internship.aptitude.evaluatedBy internship.gd.evaluatedBy internship.hr.evaluatedBy', 'name')
     .lean();
   if (!student) throw new ApiError(404, 'Student not found');
+  // A scorecard only makes sense once the student attended and has been assessed.
+  if (student.internship?.attendance !== 'present') {
+    const why = student.internship?.attendance === 'absent' ? 'was absent for the internship' : 'has not attended an internship yet';
+    throw new ApiError(409, `No scorecard: ${student.name} ${why}.`);
+  }
+  if (!['aptitude', 'gd', 'hr'].some((r) => typeof student.internship[r]?.marks === 'number')) {
+    throw new ApiError(409, `No scorecard yet: marks have not been entered for ${student.name}.`);
+  }
   scorecardPdf(res, student);
 }
 

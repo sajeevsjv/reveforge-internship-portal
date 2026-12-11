@@ -10,8 +10,16 @@ export const env = {
   mongoUri: process.env.MONGO_URI,
   jwtSecret: process.env.JWT_SECRET,
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
-  clientUrl: process.env.CLIENT_URL || 'http://localhost:5173',
+  // Frontend address(es) allowed to call the API. Comma-separated for more than one.
+  clientUrls: (process.env.CLIENT_URL || 'http://localhost:5173').split(',').map((u) => u.trim().replace(/\/+$/, '')).filter(Boolean),
   isProd: process.env.NODE_ENV === 'production',
+  // lax: frontend and API on the same site (same domain, or app.x.com + api.x.com).
+  // none: on unrelated domains (e.g. x.vercel.app + y.onrender.com); needs HTTPS.
+  cookieSameSite: ['lax', 'strict', 'none'].includes((process.env.COOKIE_SAMESITE || '').toLowerCase())
+    ? process.env.COOKIE_SAMESITE.toLowerCase()
+    : 'lax',
+  // Hosting behind a proxy / load balancer (Nginx, Render, Railway...): number of proxy hops.
+  trustProxy: process.env.TRUST_PROXY !== undefined ? Number(process.env.TRUST_PROXY) || 0 : process.env.NODE_ENV === 'production' ? 1 : 0,
   org: {
     name: process.env.ORG_NAME || 'Reveforge',
     venue: process.env.ORG_VENUE || 'Reveforge Office',

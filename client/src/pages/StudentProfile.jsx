@@ -95,6 +95,8 @@ export default function StudentProfile() {
   if (error) return <div className="card p-6 text-red-700">{errorMessage(error)}</div>;
 
   const i = s.internship;
+  const attended = i?.attendance === 'present';
+  const hasMarks = attended && ROUNDS.some((r) => i[r]?.marks != null);
 
   return (
     <>
@@ -113,9 +115,15 @@ export default function StudentProfile() {
         </div>
         {!editing && (
           <div className="flex flex-wrap gap-2">
-            <button className="btn-primary" onClick={() => downloadFile(`/reports/student/${s._id}/scorecard.pdf`, 'scorecard.pdf')}>
-              Download scorecard (PDF)
-            </button>
+            {hasMarks ? (
+              <button className="btn-primary" onClick={() => downloadFile(`/reports/student/${s._id}/scorecard.pdf`, 'scorecard.pdf')}>
+                Download scorecard (PDF)
+              </button>
+            ) : attended ? (
+              <button className="btn-secondary" disabled title="Available once marks are entered for this student">
+                Scorecard (marks pending)
+              </button>
+            ) : null}
             {isAdmin && (
               <>
                 <button className="btn-secondary" onClick={() => setEditing(true)}>Edit</button>
