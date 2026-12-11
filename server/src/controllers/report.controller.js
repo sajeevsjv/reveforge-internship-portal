@@ -1,0 +1,84 @@
+import mongoose from 'mongoose';
+import { Student } from '../models/Student.js';
+import { InternshipDay } from '../models/InternshipDay.js';
+import { ApiError } from '../utils/ApiError.js';
+import { findReportStudents, reportSummary, describeFilters } from '../services/report.service.js';
+import { scorecardPdf, dayResultPdf, studentListPdf, fileSlug } from '../services/pdf.service.js';
+import { studentListXlsx, dayResultXlsx } from '../services/excel.service.js';
+
+const PDF_LIMIT = 2000;
+const XLSX_LIMIT = 20000;
+
+export async function search(req, res) {
+  const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+  const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 25));
+  const [{ items, total }, summary] = await Promise.all([findReportStudents(req.query, { page, limit }), reportSummary(req.query)]);
+  res.json({ items, total, page, limit, pages: Math.ceil(total / limit) || 1, summary });
+}
+
+export async function searchPdf(req, res) {
+  const [{ items, total }, summary, filtersText] = await Promise.all([
+    findReportStudents(req.query, { page: 1, limit: PDF_LIMIT }),
+    reportSummary(req.query),
+    describeFilters(req.query),
+  ]);
+  studentListPdf(res, items, { filtersText, summary, total, truncated: total > items.length });
+}
+
+export async function searchXlsx(req, res) {
+  const [{ items }, filtersText] = await Promise.all([
+    findReportStudents(req.query, { page: 1, limit: XLSX_LIMIT }),
+    describeFilters(req.query),
+  ]);
+  await studentListXlsx(res, items, filtersText);
+}
+
+export async function studentScorecard(req, res) {
+  if (!mongoose.isValidObjectId(req.params.id)) throw new ApiError(400, 'Invalid student');
+  const student = await Student.findById(req.params.id)
+    .populate('college', 'name')
+    .populate('internship.day', 'title date maxMarks')
+    .populate('internship.aptitude.evaluatedBy internship.gd.evaluatedBy internship.hr.evaluatedBy', 'name')
+    .lean();
+  if (!student) throw new ApiError(404, 'Student not found');
+  scorecardPdf(res, student);
+}
+
+async function loadDayWithStudents(id) {
+  if (!mongoose.isValidObjectId(id)) throw new ApiError(400, 'Invalid internship day');
+  const day = await InternshipDay.findById(id).populate('evaluators', 'name').lean();
+  if (!day) throw new ApiError(404, 'Internship day not found');
+  const students = await Student.find({ 'internship.day': day._id })
+    .populate('college', 'name')
+    .populate('internship.day', 'title date maxMarks')
+    .lean();
+  // Highest score first; students without a full score after, by name.
+  students.sort((a, b) => (b.internship.percentage ?? -1) - (a.internship.percentage ?? -1) || a.name.localeCompare(b.name));
+  return { day, students };
+}
+
+export async function dayPdf(req, res) {
+  const { day, students } = await loadDayWithStudents(req.params.id);
+  const count = (fn) => students.filter(fn).length;
+  const present = students.filter((s) => s.internship.attendance === 'present');
+  const avg = (vals) => {
+    const v = vals.filter((x) => typeof x === 'number');
+    return v.length ? Math.round((v.reduce((a, b) => a + b, 0) / v.length) * 10) / 10 : null;
+  };
+  const summary = {
+    total: students.length,
+    present: present.length,
+    absent: count((s) => s.internship.attendance === 'absent'),
+    scored: count((s) => typeof s.internship.percentage === 'number'),
+    avgPercentage: avg(present.map((s) => s.internship.percentage)),
+    avgAptitude: avg(present.map((s) => s.internship.aptitude?.marks)),
+    avgGd: avg(present.map((s) => s.internship.gd?.marks)),
+    avgHr: avg(present.map((s) => s.internship.hr?.marks)),
+  };
+  dayResultPdf(res, day, students, summary);
+}
+
+export async function dayXlsx(req, res) {
+  const { day, students } = await loadDayWithStudents(req.params.id);
+  await dayResultXlsx(res, day, students, fileSlug(day.title));
+}

@@ -1,0 +1,378 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
+import { api, errorMessage } from '../api/client';
+import Spinner from './Spinner';
+import { ROUNDS, ROUND_LABELS, ROUND_SHORT, computeScores, maxTotal } from '../utils/scoring';
+import { formatDayLong, todayInput, toInputDate } from '../utils/format';
+
+const toNum = (v) => (v === '' || v === null || v === undefined ? null : Number(v));
+const FIELDS = [...ROUNDS, 'overallRemarks'];
+
+/**
+ * One sheet for the whole day: attendance + 3 marks per row.
+ * - Typing a mark marks the student present automatically.
+ * - Fully marked rows show as a locked line with an Edit button.
+ * - One Save button sends every changed row.
+ */
+export default function MarksSheet({ day, onSaved, setNotice }) {
+  const started = toInputDate(day.date) <= todayInput();
+  const editable = day.canEvaluate && day.status !== 'completed' && started;
+
+  const { data, isLoading, refetch } = useQuery({
+    queryKey: ['participants', day._id],
+    queryFn: () => api.get(`/days/${day._id}/participants`).then((r) => r.data.items),
+  });
+  const [drafts, setDrafts] = useState({}); // id -> { attendance?, aptitude?, gd?, hr?, overallRemarks? } as strings
+  const [editing, setEditing] = useState(new Set()); // fully marked rows reopened for editing
+  const [filter, setFilter] = useState('all');
+  const [search, setSearch] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [serverErrors, setServerErrors] = useState({});
+
+  const students = data || [];
+  const dirtyIds = Object.keys(drafts);
+
+  useEffect(() => {
+    if (!dirtyIds.length) return undefined;
+    const warn = (e) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirtyIds.length]);
+
+  // ---- values: draft if changed, else what is saved
+  const savedVal = (s, f) => {
+    if (f === 'attendance') return s.internship.attendance;
+    if (f === 'overallRemarks') return s.internship.overallRemarks || '';
+    return s.internship[f]?.marks != null ? String(s.internship[f].marks) : '';
+  };
+  const val = (s, f) => drafts[s._id]?.[f] ?? savedVal(s, f);
+  const isDone = (s) => s.internship.attendance === 'present' && ROUNDS.every((r) => savedVal(s, r) !== '');
+  const isLockedRow = (s) => isDone(s) && !drafts[s._id] && !editing.has(s._id);
+
+  const setFields = (s, fields) => {
+    const row = { ...drafts[s._id], ...fields };
+    for (const [k, v] of Object.entries(row)) if (savedVal(s, k) === v) delete row[k];
+    const next = { ...drafts };
+    if (Object.keys(row).length) next[s._id] = row;
+    else delete next[s._id];
+    setDrafts(next);
+    setServerErrors({});
+  };
+
+  const changeMark = (s, f, v) => {
+    const fields = { [f]: v };
+    // Entering a mark means the student is here.
+    if (ROUNDS.includes(f) && v !== '' && val(s, 'attendance') !== 'present') fields.attendance = 'present';
+    setFields(s, fields);
+  };
+
+  const changeAttendance = (s, a) => {
+    const next = val(s, 'attendance') === a ? 'pending' : a; // click again to undo
+    const fields = { attendance: next };
+    // Absent / not marked students can't keep marks: clear them (undo with Discard).
+    if (next !== 'present') for (const f of FIELDS) fields[f] = '';
+    setFields(s, fields);
+  };
+
+  const cellError = (s, r) => {
+    const v = val(s, r);
+    if (v === '') return null;
+    const n = Number(v);
+    if (!Number.isFinite(n) || n < 0 || n > day.maxMarks[r]) return `0–${day.maxMarks[r]}`;
+    if (Math.round(n * 100) !== n * 100) return 'max 2 decimals';
+    return serverErrors[`${s._id}:${r}`] || null;
+  };
+  const hasErrors = dirtyIds.some((id) => {
+    const s = students.find((x) => x._id === id);
+    return s && ROUNDS.some((r) => cellError(s, r));
+  });
+
+  // ---- counts, filter, search
+  const counts = useMemo(() => {
+    const c = { all: students.length, todo: 0, done: 0, absent: 0 };
+    students.forEach((s) => {
+      if (s.internship.attendance === 'absent') c.absent += 1;
+      else if (isDone(s)) c.done += 1;
+      else c.todo += 1;
+    });
+    return c;
+  }, [students]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const q = search.trim().toLowerCase();
+  const rows = students.filter((s) => {
+    if (q && !s.name.toLowerCase().includes(q) && !s.phone.includes(q)) return false;
+    if (filter === 'todo') return s.internship.attendance !== 'absent' && !isDone(s);
+    if (filter === 'done') return isDone(s);
+    if (filter === 'absent') return s.internship.attendance === 'absent';
+    return true;
+  });
+  const toMark = counts.all - counts.absent;
+
+  // Enter / ↑ / ↓ move between cells in a column, like a spreadsheet.
+  const onKey = (e, rowIdx, col) => {
+    const step = { Enter: e.shiftKey ? -1 : 1, ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    for (let i = rowIdx + step; i >= 0 && i < rows.length; i += step) {
+      const el = document.getElementById(`m-${i}-${col}`);
+      if (el) return el.focus();
+    }
+  };
+
+  // ---- save: attendance "present" first, then marks, then absent / pending
+  const save = async () => {
+    setBusy(true);
+    try {
+      const present = [];
+      const notPresent = [];
+      const entries = [];
+      for (const [studentId, d] of Object.entries(drafts)) {
+        if (d.attendance === 'present') present.push({ studentId, attendance: 'present' });
+        else if (d.attendance) notPresent.push({ studentId, attendance: d.attendance });
+        // Drafts only keep fields that differ from what is saved, so a row going absent
+        // carries mark fields only if it had saved marks to clear (while still present).
+        const marks = Object.keys(d).filter((k) => FIELDS.includes(k));
+        if (marks.length) {
+          const e = { studentId };
+          marks.forEach((k) => { e[k] = k === 'overallRemarks' ? d[k] : toNum(d[k]); });
+          entries.push(e);
+        }
+      }
+      if (present.length) await api.patch(`/days/${day._id}/attendance`, { updates: present });
+      if (entries.length) await api.put(`/days/${day._id}/marks`, { entries });
+      if (notPresent.length) await api.patch(`/days/${day._id}/attendance`, { updates: notPresent });
+
+      const n = dirtyIds.length;
+      setDrafts({});
+      setEditing(new Set());
+      await refetch();
+      onSaved();
+      setNotice({ tone: 'success', text: `Saved ${n} student${n > 1 ? 's' : ''}.` });
+    } catch (err) {
+      const problems = err?.response?.data?.details?.problems || [];
+      setServerErrors(Object.fromEntries(problems.filter((p) => p.field).map((p) => [`${p.studentId}:${p.field}`, p.message])));
+      setNotice({ tone: 'error', text: errorMessage(err) });
+      refetch();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const discard = () => {
+    setDrafts({});
+    setEditing(new Set());
+    setServerErrors({});
+  };
+
+  if (isLoading) return <Spinner />;
+
+  const progress = toMark ? Math.round((counts.done / toMark) * 100) : 0;
+
+  return (
+    <>
+      {/* sticky toolbar: progress, search, filters, save */}
+      <div className="sticky top-0 z-10 mb-4 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-[220px] flex-1">
+            <div className="flex justify-between text-sm">
+              <span className="text-slate-600"><b className="text-slate-900">{counts.done}</b> of {toMark} students fully marked</span>
+              <span className="tabular-nums text-slate-500">{progress}%</span>
+            </div>
+            <div className="mt-1.5 h-2 rounded-full bg-slate-100">
+              <div className="h-2 rounded-full bg-emerald-500 transition-all" style={{ width: `${progress}%` }} />
+            </div>
+          </div>
+          {editable && (
+            <div className="flex items-center gap-3">
+              {dirtyIds.length > 0 && <button className="text-sm text-slate-500 hover:underline" onClick={discard}>Discard</button>}
+              <button className="btn-primary" disabled={!dirtyIds.length || hasErrors || busy} onClick={save}>
+                {busy ? 'Saving…' : dirtyIds.length ? `Save ${dirtyIds.length} change${dirtyIds.length > 1 ? 's' : ''}` : 'All saved ✓'}
+              </button>
+            </div>
+          )}
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <input className="input w-60 py-1.5" placeholder="Search name or phone…" value={search} onChange={(e) => setSearch(e.target.value)} />
+          {[
+            ['all', 'All'],
+            ['todo', 'To mark'],
+            ['done', 'Marked'],
+            ['absent', 'Absent'],
+          ].map(([key, label]) => (
+            <button
+              key={key}
+              onClick={() => setFilter(key)}
+              className={`rounded-full px-3 py-1 text-xs font-medium ring-1 ring-inset ${filter === key ? 'bg-violet-700 text-white ring-violet-700' : 'bg-white text-slate-600 ring-slate-300 hover:bg-slate-50'}`}
+            >
+              {label} <span className="opacity-70">{counts[key]}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {!editable && (
+        <div className="mb-4 rounded-lg border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm text-slate-600">
+          {day.status === 'completed'
+            ? 'This internship is completed, so marks are locked. An admin can reopen it to make changes.'
+            : !day.canEvaluate
+              ? 'View only: you are not an evaluator for this internship day.'
+              : `Marks can be entered from ${formatDayLong(day.date)}.`}
+        </div>
+      )}
+
+      <div className="card overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[1000px]">
+            <thead className="bg-slate-50">
+              <tr>
+                <th className="th w-10">#</th>
+                <th className="th">Student</th>
+                <th className="th w-36">Attendance</th>
+                {ROUNDS.map((r) => (
+                  <th key={r} className="th w-28 text-center" title={ROUND_LABELS[r]}>
+                    {ROUND_SHORT[r]} <span className="font-normal normal-case text-slate-400">/ {day.maxMarks[r]}</span>
+                  </th>
+                ))}
+                <th className="th text-right">Total <span className="font-normal normal-case text-slate-400">/ {maxTotal(day)}</span></th>
+                <th className="th text-right">%</th>
+                <th className="th">Remarks</th>
+                {editable && <th className="th w-20" />}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {rows.map((s, idx) => {
+                const att = val(s, 'attendance');
+                const locked = !editable || isLockedRow(s);
+                const showInputs = !locked && att !== 'absent';
+                const marks = Object.fromEntries(ROUNDS.map((r) => [r, cellError(s, r) ? null : toNum(val(s, r))]));
+                const sc = computeScores(marks, day);
+                const dirty = Boolean(drafts[s._id]);
+                return (
+                  <tr key={s._id} className={dirty ? 'bg-amber-50/70' : att === 'absent' ? 'bg-slate-50/60 text-slate-400' : ''}>
+                    <td className="td text-slate-400">{idx + 1}</td>
+                    <td className="td">
+                      <Link to={`/students/${s._id}`} className="font-medium text-slate-900 hover:text-violet-700">{s.name}</Link>
+                      <div className="max-w-[240px] truncate text-xs text-slate-500" title={s.college?.name}>
+                        {s.course}{s.college?.name && ` · ${s.college.name}`}
+                      </div>
+                    </td>
+                    <td className="td">
+                      {editable && !isLockedRow(s) ? (
+                        <div className="inline-flex overflow-hidden rounded-lg border border-slate-300">
+                          {[
+                            ['present', 'P', 'Present', 'bg-emerald-600 text-white'],
+                            ['absent', 'A', 'Absent', 'bg-amber-500 text-white'],
+                          ].map(([key, short, label, active]) => (
+                            <button
+                              key={key}
+                              title={att === key ? `${label} (click again to undo)` : `Mark ${label.toLowerCase()}`}
+                              onClick={() => changeAttendance(s, key)}
+                              className={`px-3 py-1 text-xs font-semibold ${att === key ? active : 'bg-white text-slate-500 hover:bg-slate-50'}`}
+                            >
+                              {short}
+                            </button>
+                          ))}
+                        </div>
+                      ) : (
+                        <span className={`text-xs font-medium capitalize ${att === 'present' ? 'text-emerald-700' : att === 'absent' ? 'text-amber-700' : 'text-slate-400'}`}>
+                          {att === 'pending' ? 'Not marked' : att}
+                        </span>
+                      )}
+                    </td>
+                    {ROUNDS.map((r, col) => {
+                      const err = cellError(s, r);
+                      return (
+                        <td key={r} className="td text-center">
+                          {showInputs ? (
+                            <>
+                              <input
+                                id={`m-${idx}-${col}`}
+                                inputMode="decimal"
+                                placeholder="–"
+                                className={`input w-20 text-center tabular-nums ${err ? 'border-red-400 bg-red-50 focus:border-red-500 focus:ring-red-100' : ''}`}
+                                value={val(s, r)}
+                                title={err || ''}
+                                onChange={(e) => changeMark(s, r, e.target.value.trim())}
+                                onKeyDown={(e) => onKey(e, idx, col)}
+                                onFocus={(e) => e.target.select()}
+                              />
+                              {err && <div className="mt-0.5 text-[11px] text-red-600">{err}</div>}
+                            </>
+                          ) : (
+                            <span className="tabular-nums">{val(s, r) === '' ? '—' : val(s, r)}</span>
+                          )}
+                        </td>
+                      );
+                    })}
+                    <td className="td text-right font-semibold tabular-nums">{sc.total ?? '—'}</td>
+                    <td className="td text-right tabular-nums text-violet-700">{sc.percentage != null ? `${sc.percentage}%` : '—'}</td>
+                    <td className="td">
+                      {showInputs ? (
+                        <input
+                          id={`m-${idx}-3`}
+                          className="input min-w-[160px] py-1.5"
+                          placeholder="Optional"
+                          maxLength={500}
+                          value={val(s, 'overallRemarks')}
+                          onChange={(e) => changeMark(s, 'overallRemarks', e.target.value)}
+                          onKeyDown={(e) => onKey(e, idx, 3)}
+                        />
+                      ) : (
+                        <span className="text-sm text-slate-600">{val(s, 'overallRemarks') || '—'}</span>
+                      )}
+                    </td>
+                    {editable && (
+                      <td className="td text-right">
+                        {isLockedRow(s) ? (
+                          <button className="text-sm font-medium text-violet-700 hover:underline" onClick={() => setEditing(new Set(editing).add(s._id))}>
+                            ✎ Edit
+                          </button>
+                        ) : dirty || editing.has(s._id) ? (
+                          <button
+                            className="text-xs text-slate-500 hover:underline"
+                            onClick={() => {
+                              const nd = { ...drafts };
+                              delete nd[s._id];
+                              const ne = new Set(editing);
+                              ne.delete(s._id);
+                              setDrafts(nd);
+                              setEditing(ne);
+                            }}
+                          >
+                            Undo
+                          </button>
+                        ) : isDone(s) ? (
+                          <span className="text-xs text-emerald-600">✓</span>
+                        ) : null}
+                      </td>
+                    )}
+                  </tr>
+                );
+              })}
+              {!rows.length && (
+                <tr>
+                  <td colSpan={10} className="td py-10 text-center text-slate-400">
+                    {!students.length
+                      ? 'No students assigned to this day yet.'
+                      : filter === 'todo' && !q
+                        ? 'Everyone is marked 🎉'
+                        : 'No students match.'}
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+        {editable && rows.length > 0 && (
+          <div className="border-t border-slate-100 px-4 py-2.5 text-xs text-slate-500">
+            Just type the marks: the student is marked present automatically. Press Enter to jump to the next student. Use P / A for attendance, then click Save.
+          </div>
+        )}
+      </div>
+    </>
+  );
+}

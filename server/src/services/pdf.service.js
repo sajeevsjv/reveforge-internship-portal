@@ -1,0 +1,374 @@
+import PDFDocument from 'pdfkit';
+import { env } from '../config/env.js';
+import { ROUNDS, ROUND_LABELS, maxTotal } from '../utils/scoring.js';
+
+const BRAND = '#6d28d9';
+const BRAND_DARK = '#4c1d95';
+const BRAND_SOFT = '#ede9fe';
+const INK = '#0f172a';
+const MUTED = '#64748b';
+const LINE = '#e2e8f0';
+const TZ = process.env.ORG_TIMEZONE || 'Asia/Kolkata';
+
+// PDF standard fonts only cover Latin-1 / WinAnsi: swap symbols that would print as garbage.
+const safe = (v) =>
+  v === undefined || v === null || v === ''
+    ? '-'
+    : String(v).replace(/≥/g, '>=').replace(/≤/g, '<=').replace(/[‘’]/g, "'").replace(/[“”]/g, '"');
+
+export const fileSlug = (s) => String(s || 'report').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'report';
+const dayLabel = (d) =>
+  d ? new Date(d).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '-';
+const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
+
+function createDoc(res, filename, { landscape = false } = {}) {
+  const doc = new PDFDocument({
+    size: 'A4',
+    layout: landscape ? 'landscape' : 'portrait',
+    margins: { top: 40, bottom: 50, left: 40, right: 40 },
+    bufferPages: true,
+    info: { Title: filename.replace(/\.pdf$/, ''), Author: env.org.name },
+  });
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+  doc.pipe(res);
+  return doc;
+}
+
+const usableWidth = (doc) => doc.page.width - doc.page.margins.left - doc.page.margins.right;
+
+function banner(doc, title, subtitle) {
+  const { width, margins: m } = doc.page;
+  const w = width - m.left - m.right;
+  doc.rect(0, 0, width, 72).fill(BRAND);
+  doc.fillColor('#ffffff').font('Helvetica-Bold').fontSize(18).text(env.org.name.toUpperCase(), m.left, 20, { lineBreak: false });
+  doc.font('Helvetica').fontSize(9).fillColor('#ddd6fe').text('One Day Internship Program', m.left, 44, { lineBreak: false });
+  doc.font('Helvetica-Bold').fontSize(13).fillColor('#ffffff').text(safe(title), m.left, 20, { width: w, align: 'right', lineBreak: false });
+  if (subtitle) {
+    doc.font('Helvetica').fontSize(9).fillColor('#ddd6fe').text(safe(subtitle), m.left + w * 0.3, 42, { width: w * 0.7, align: 'right', height: 22, ellipsis: true });
+  }
+  doc.fillColor(INK);
+  doc.x = m.left;
+  doc.y = 92;
+}
+
+function footers(doc) {
+  const range = doc.bufferedPageRange();
+  const stamp = new Date().toLocaleString('en-IN', { timeZone: TZ, day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+  for (let i = range.start; i < range.start + range.count; i += 1) {
+    doc.switchToPage(i);
+    const { width, height, margins: m } = doc.page;
+    const bottom = m.bottom;
+    m.bottom = 0; // allow writing inside the bottom margin without starting a new page
+    const y = height - 32;
+    doc.moveTo(m.left, y - 8).lineTo(width - m.right, y - 8).lineWidth(0.5).strokeColor(LINE).stroke();
+    doc.font('Helvetica').fontSize(7.5).fillColor(MUTED);
+    doc.text(`Generated ${stamp} · ${env.org.name} · ${env.org.venue}`, m.left, y, { lineBreak: false });
+    doc.text(`Page ${i + 1} of ${range.count}`, m.left, y, { width: width - m.left - m.right, align: 'right', lineBreak: false });
+    m.bottom = bottom;
+  }
+}
+
+function ensureSpace(doc, needed) {
+  if (doc.y + needed > doc.page.height - doc.page.margins.bottom) {
+    doc.addPage();
+    doc.y = doc.page.margins.top;
+  }
+}
+
+function sectionTitle(doc, text) {
+  ensureSpace(doc, 40);
+  doc.moveDown(0.6);
+  const y = doc.y;
+  doc.font('Helvetica-Bold').fontSize(10).fillColor(BRAND_DARK).text(text.toUpperCase(), doc.page.margins.left, y, { characterSpacing: 0.6 });
+  doc.moveTo(doc.page.margins.left, doc.y + 2).lineTo(doc.page.margins.left + usableWidth(doc), doc.y + 2).lineWidth(0.8).strokeColor(BRAND_SOFT).stroke();
+  doc.y += 8;
+  doc.fillColor(INK);
+}
+
+/** Label/value pairs laid out in a grid. */
+function keyValues(doc, pairs, cols = 3) {
+  const m = doc.page.margins;
+  const colW = usableWidth(doc) / cols;
+  const rowH = 30;
+  pairs.forEach(([label, value], i) => {
+    const col = i % cols;
+    if (col === 0 && i > 0) doc.y += rowH;
+    if (col === 0) ensureSpace(doc, rowH);
+    const x = m.left + col * colW;
+    const y = doc.y;
+    doc.font('Helvetica').fontSize(7.5).fillColor(MUTED).text(label.toUpperCase(), x, y, { width: colW - 10, lineBreak: false, characterSpacing: 0.3 });
+    doc.font('Helvetica-Bold').fontSize(10).fillColor(INK).text(safe(value), x, y + 10, { width: colW - 10, height: 13, ellipsis: true });
+    doc.y = y;
+  });
+  doc.y += rowH;
+  doc.x = m.left;
+}
+
+/** Simple paginated table. Column widths are relative and scaled to the page. */
+function table(doc, columns, rows, { fontSize = 8.5, pad = 5 } = {}) {
+  const m = doc.page.margins;
+  const usable = usableWidth(doc);
+  const scale = usable / columns.reduce((s, c) => s + c.width, 0);
+  const cols = columns.map((c) => ({ ...c, w: c.width * scale }));
+  const rowH = fontSize + pad * 2 + 1;
+
+  const drawHeader = () => {
+    const y = doc.y;
+    doc.rect(m.left, y, usable, rowH).fill(BRAND_SOFT);
+    doc.font('Helvetica-Bold').fontSize(fontSize - 0.5).fillColor(BRAND_DARK);
+    let x = m.left;
+    for (const c of cols) {
+      doc.text(safe(c.header), x + 4, y + pad, { width: c.w - 8, align: c.align || 'left', height: fontSize + 2, ellipsis: true });
+      x += c.w;
+    }
+    doc.y = y + rowH;
+  };
+
+  ensureSpace(doc, rowH * 2);
+  drawHeader();
+  const lineH = fontSize * 1.25;
+  rows.forEach((row, i) => {
+    const values = cols.map((c) => safe(c.get(row, i)));
+    // Columns marked `wrap` may use up to 3 lines; the row grows to fit.
+    let lines = 1;
+    cols.forEach((c, k) => {
+      if (!c.wrap) return;
+      doc.font(c.bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(fontSize);
+      lines = Math.max(lines, Math.min(3, Math.ceil(doc.heightOfString(values[k], { width: c.w - 8 }) / lineH - 0.01)));
+    });
+    const h = rowH + (lines - 1) * lineH;
+    if (doc.y + h > doc.page.height - m.bottom) {
+      doc.addPage();
+      doc.y = m.top;
+      drawHeader();
+    }
+    const y = doc.y;
+    if (i % 2) doc.rect(m.left, y, usable, h).fill('#f8fafc');
+    let x = m.left;
+    cols.forEach((c, k) => {
+      doc.font(c.bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(fontSize).fillColor(c.color?.(row) || INK);
+      doc.text(values[k], x + 4, y + pad, { width: c.w - 8, align: c.align || 'left', height: (c.wrap ? lines : 1) * lineH, ellipsis: true, lineGap: 0 });
+      x += c.w;
+    });
+    doc.moveTo(m.left, y + h).lineTo(m.left + usable, y + h).lineWidth(0.4).strokeColor(LINE).stroke();
+    doc.y = y + h;
+  });
+  if (!rows.length) {
+    doc.font('Helvetica').fontSize(9).fillColor(MUTED).text('No records', m.left + 4, doc.y + 6);
+    doc.y += 14;
+  }
+  doc.x = m.left;
+}
+
+/** Row of small stat boxes. */
+function statBoxes(doc, stats) {
+  const m = doc.page.margins;
+  const gap = 8;
+  const w = (usableWidth(doc) - gap * (stats.length - 1)) / stats.length;
+  const y = doc.y;
+  stats.forEach(([label, value], i) => {
+    const x = m.left + i * (w + gap);
+    doc.roundedRect(x, y, w, 44, 6).lineWidth(0.8).strokeColor(LINE).stroke();
+    doc.font('Helvetica').fontSize(7.5).fillColor(MUTED).text(label.toUpperCase(), x + 8, y + 8, { width: w - 16, height: 10, ellipsis: true });
+    doc.font('Helvetica-Bold').fontSize(14).fillColor(INK).text(safe(value), x + 8, y + 21, { width: w - 16, lineBreak: false });
+  });
+  doc.y = y + 54;
+  doc.x = m.left;
+}
+
+const marksOf = (s, r) => s.internship?.[r]?.marks;
+// Skip the department when the course name already contains it ("B.Sc Computer Science" + "Computer Science").
+const courseText = (s) => (s.department && !String(s.course).toLowerCase().includes(s.department.toLowerCase()) ? `${s.course} / ${s.department}` : s.course);
+const pctText = (v) => (v == null ? '' : `${v}%`);
+
+// ------------------------------------------------------------------ student scorecard
+
+export function scorecardPdf(res, student) {
+  const i = student.internship;
+  const day = i?.day;
+  const doc = createDoc(res, `scorecard-${fileSlug(student.name)}.pdf`);
+  banner(doc, 'Assessment Scorecard', day?.title || '');
+  const m = doc.page.margins;
+
+  doc.font('Helvetica-Bold').fontSize(20).fillColor(INK).text(safe(student.name), m.left, doc.y);
+  doc.font('Helvetica').fontSize(10).fillColor(MUTED)
+    .text([student.course, student.department, student.college?.name].filter(Boolean).join('  ·  '), { width: usableWidth(doc) });
+
+  sectionTitle(doc, 'Student details');
+  keyValues(doc, [
+    ['Phone', student.phone],
+    ['Email', student.email],
+    ['Place', student.place],
+    ['College', student.college?.name],
+    ['Course', student.course],
+    ['Department / Branch', student.department],
+    ['Year of study', student.year ? `${student.year}` : ''],
+    ['Year of passing', student.yearOfPassing],
+    ['Interested in', student.interestedIn],
+  ]);
+
+  sectionTitle(doc, 'Internship');
+  keyValues(doc, [
+    ['Internship', day?.title || 'Not yet attended'],
+    ['Date', day ? dayLabel(day.date) : ''],
+    ['Venue', env.org.venue],
+    ['Attendance', i ? cap(i.attendance) : ''],
+  ], 4);
+
+  sectionTitle(doc, 'Assessment');
+  if (!i || i.attendance !== 'present') {
+    doc.font('Helvetica').fontSize(10).fillColor(MUTED)
+      .text(i ? `No assessment: the student's attendance is "${i.attendance}".` : 'This student has not attended an internship yet.', m.left, doc.y + 4);
+  } else {
+    const labelW = 150;
+    const barW = usableWidth(doc) - labelW - 120;
+    for (const r of ROUNDS) {
+      ensureSpace(doc, 30);
+      const y = doc.y + 4;
+      const marks = marksOf(student, r);
+      const max = day.maxMarks[r];
+      const ratio = marks == null ? 0 : Math.max(0, Math.min(1, marks / max));
+      doc.font('Helvetica').fontSize(10).fillColor(INK).text(ROUND_LABELS[r], m.left, y + 1, { width: labelW, lineBreak: false });
+      doc.roundedRect(m.left + labelW, y + 2, barW, 10, 5).fill('#f1f5f9');
+      if (ratio > 0) doc.roundedRect(m.left + labelW, y + 2, Math.max(10, barW * ratio), 10, 5).fill(BRAND);
+      doc.font('Helvetica-Bold').fontSize(10).fillColor(INK)
+        .text(marks == null ? 'Not marked' : `${marks} / ${max}`, m.left + labelW + barW + 10, y + 1, { width: 60, align: 'right', lineBreak: false });
+      doc.font('Helvetica').fontSize(9).fillColor(MUTED)
+        .text(marks == null ? '' : `${Math.round(ratio * 1000) / 10}%`, m.left + labelW + barW + 70, y + 2, { width: 50, align: 'right', lineBreak: false });
+      doc.y = y + 24;
+    }
+
+    ensureSpace(doc, 60);
+    const y = doc.y + 6;
+    doc.roundedRect(m.left, y, usableWidth(doc), 46, 8).fill(BRAND_SOFT);
+    doc.font('Helvetica').fontSize(9).fillColor(BRAND_DARK).text('TOTAL SCORE', m.left + 14, y + 10, { lineBreak: false });
+    doc.font('Helvetica-Bold').fontSize(18).fillColor(BRAND_DARK)
+      .text(`${i.total ?? '-'} / ${maxTotal(day)}`, m.left + 14, y + 22, { lineBreak: false });
+    doc.font('Helvetica-Bold').fontSize(22).fillColor(BRAND)
+      .text(i.percentage != null ? `${i.percentage}%` : 'Incomplete', m.left, y + 13, { width: usableWidth(doc) - 14, align: 'right', lineBreak: false });
+    doc.y = y + 56;
+
+    if (i.overallRemarks) {
+      sectionTitle(doc, 'Remarks');
+      doc.font('Helvetica').fontSize(10).fillColor(INK).text(safe(i.overallRemarks), m.left, doc.y, { width: usableWidth(doc) });
+    }
+    const evaluators = [...new Set(ROUNDS.map((r) => i[r]?.evaluatedBy?.name).filter(Boolean))];
+    if (evaluators.length) {
+      doc.moveDown(0.8);
+      doc.font('Helvetica').fontSize(8.5).fillColor(MUTED).text(`Evaluated by: ${evaluators.join(', ')}`, m.left, doc.y);
+    }
+  }
+
+  // Signature line
+  ensureSpace(doc, 70);
+  const sy = Math.max(doc.y + 40, doc.page.height - doc.page.margins.bottom - 40);
+  doc.moveTo(doc.page.width - m.right - 170, sy).lineTo(doc.page.width - m.right, sy).lineWidth(0.6).strokeColor(MUTED).stroke();
+  doc.font('Helvetica').fontSize(8.5).fillColor(MUTED)
+    .text(`Authorised signatory, ${env.org.name}`, doc.page.width - m.right - 170, sy + 5, { width: 170, align: 'center', lineBreak: false });
+
+  footers(doc);
+  doc.end();
+}
+
+// ------------------------------------------------------------------ day result sheet
+
+export function dayResultPdf(res, day, students, summary) {
+  const doc = createDoc(res, `result-sheet-${fileSlug(day.title)}.pdf`, { landscape: true });
+  banner(doc, 'Assessment Result Sheet', `${day.title} · ${dayLabel(day.date)} · ${env.org.venue}`);
+  const m = doc.page.margins;
+
+  const evaluators = (day.evaluators || []).map((e) => e.name).filter(Boolean);
+  doc.font('Helvetica').fontSize(9).fillColor(MUTED)
+    .text(`Max marks: Aptitude & Logical ${day.maxMarks.aptitude}, Group Discussion ${day.maxMarks.gd}, HR Interview ${day.maxMarks.hr} (total ${maxTotal(day)})`
+      + (evaluators.length ? `   ·   Evaluators: ${evaluators.join(', ')}` : ''), m.left, doc.y);
+  doc.moveDown(0.6);
+
+  statBoxes(doc, [
+    ['Assigned', summary.total],
+    ['Present', summary.present],
+    ['Absent', summary.absent],
+    ['Assessed', summary.scored],
+    ['Avg score', pctText(summary.avgPercentage) || '-'],
+    ['Avg aptitude', summary.avgAptitude ?? '-'],
+    ['Avg GD', summary.avgGd ?? '-'],
+    ['Avg HR', summary.avgHr ?? '-'],
+  ]);
+
+  const present = students.filter((s) => s.internship.attendance === 'present');
+  const others = students.filter((s) => s.internship.attendance !== 'present');
+
+  sectionTitle(doc, `Present (${present.length})`);
+  table(doc, [
+    { header: '#', width: 3, get: (_s, i) => i + 1 },
+    { header: 'Name', width: 16, bold: true, get: (s) => s.name },
+    { header: 'Phone', width: 9, get: (s) => s.phone },
+    { header: 'College', width: 18, wrap: true, get: (s) => s.college?.name },
+    { header: 'Course', width: 11, wrap: true, get: courseText },
+    { header: `Apt /${day.maxMarks.aptitude}`, width: 6, align: 'right', get: (s) => marksOf(s, 'aptitude') },
+    { header: `GD /${day.maxMarks.gd}`, width: 6, align: 'right', get: (s) => marksOf(s, 'gd') },
+    { header: `HR /${day.maxMarks.hr}`, width: 6, align: 'right', get: (s) => marksOf(s, 'hr') },
+    { header: `Total /${maxTotal(day)}`, width: 7, align: 'right', bold: true, get: (s) => s.internship.total },
+    { header: '%', width: 6, align: 'right', bold: true, get: (s) => pctText(s.internship.percentage), color: () => BRAND_DARK },
+    { header: 'Remarks', width: 16, wrap: true, get: (s) => s.internship.overallRemarks },
+  ], present);
+
+  if (others.length) {
+    sectionTitle(doc, `Did not attend (${others.length})`);
+    table(doc, [
+      { header: '#', width: 3, get: (_s, i) => i + 1 },
+      { header: 'Name', width: 22, bold: true, get: (s) => s.name },
+      { header: 'Phone', width: 12, get: (s) => s.phone },
+      { header: 'College', width: 30, get: (s) => s.college?.name },
+      { header: 'Course', width: 18, get: (s) => s.course },
+      { header: 'Attendance', width: 10, get: (s) => cap(s.internship.attendance) },
+    ], others);
+  }
+
+  footers(doc);
+  doc.end();
+}
+
+// ------------------------------------------------------------------ search report
+
+export function studentListPdf(res, students, { filtersText, summary, total, truncated }) {
+  const doc = createDoc(res, `student-assessment-report.pdf`, { landscape: true });
+  banner(doc, 'Student Assessment Report', filtersText);
+  const m = doc.page.margins;
+
+  doc.font('Helvetica').fontSize(9).fillColor(MUTED).text(`Filters: ${safe(filtersText)}`, m.left, doc.y, { width: usableWidth(doc) });
+  doc.moveDown(0.6);
+  statBoxes(doc, [
+    ['Students', summary.students],
+    ['Assessed', summary.assessed],
+    ['Avg score', pctText(summary.avgPercentage) || '-'],
+    ['Highest', pctText(summary.maxPercentage) || '-'],
+    ['Lowest', pctText(summary.minPercentage) || '-'],
+    ['Avg aptitude', summary.avgAptitude ?? '-'],
+    ['Avg GD', summary.avgGd ?? '-'],
+    ['Avg HR', summary.avgHr ?? '-'],
+  ]);
+  if (truncated) {
+    doc.font('Helvetica-Oblique').fontSize(8.5).fillColor('#b45309')
+      .text(`Showing the first ${students.length} of ${total} students. Narrow the filters or use the Excel export for the full list.`, m.left, doc.y);
+    doc.moveDown(0.4);
+  }
+
+  table(doc, [
+    { header: '#', width: 3, get: (_s, i) => i + 1 },
+    { header: 'Name', width: 14, bold: true, get: (s) => s.name },
+    { header: 'Phone', width: 8.5, get: (s) => s.phone },
+    { header: 'College', width: 15, wrap: true, get: (s) => s.college?.name },
+    { header: 'Course', width: 10, wrap: true, get: courseText },
+    { header: 'Year', width: 4, align: 'center', get: (s) => s.year },
+    { header: 'Internship', width: 10, get: (s) => (s.internship?.day ? dayLabel(s.internship.day.date) : cap(s.internshipStatus)) },
+    { header: 'Apt', width: 5, align: 'right', get: (s) => (s.internship?.day ? `${marksOf(s, 'aptitude') ?? '-'}/${s.internship.day.maxMarks.aptitude}` : '') },
+    { header: 'GD', width: 5, align: 'right', get: (s) => (s.internship?.day ? `${marksOf(s, 'gd') ?? '-'}/${s.internship.day.maxMarks.gd}` : '') },
+    { header: 'HR', width: 5, align: 'right', get: (s) => (s.internship?.day ? `${marksOf(s, 'hr') ?? '-'}/${s.internship.day.maxMarks.hr}` : '') },
+    { header: 'Total', width: 6, align: 'right', bold: true, get: (s) => (s.internship?.total != null ? `${s.internship.total}/${maxTotal(s.internship.day)}` : '') },
+    { header: '%', width: 5.5, align: 'right', bold: true, get: (s) => pctText(s.internship?.percentage), color: () => BRAND_DARK },
+  ], students, { fontSize: 8 });
+
+  footers(doc);
+  doc.end();
+}

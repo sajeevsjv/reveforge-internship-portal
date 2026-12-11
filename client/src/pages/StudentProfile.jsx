@@ -1,0 +1,212 @@
+import { useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { api, downloadFile, errorMessage } from '../api/client';
+import StatusBadge from '../components/StatusBadge';
+import Spinner from '../components/Spinner';
+import { useAuth } from '../context/AuthContext';
+import { ROUNDS, ROUND_LABELS } from '../utils/scoring';
+import { formatDateTime, formatDay, formatDayLong, ordinalYear } from '../utils/format';
+
+const FIELDS = [
+  { key: 'name', label: 'Name', required: true },
+  { key: 'phone', label: 'Phone', required: true },
+  { key: 'email', label: 'Email (optional)' },
+  { key: 'course', label: 'Course', required: true },
+  { key: 'department', label: 'Department / Branch' },
+  { key: 'year', label: 'Year of study', type: 'number' },
+  { key: 'yearOfPassing', label: 'Year of passing', type: 'number' },
+  { key: 'interestedIn', label: 'Interested in' },
+  { key: 'place', label: 'Place' },
+];
+
+function Detail({ label, value }) {
+  return (
+    <div>
+      <dt className="text-xs font-medium text-slate-500">{label}</dt>
+      <dd className="mt-0.5 text-sm text-slate-900">{value || '—'}</dd>
+    </div>
+  );
+}
+
+function EditForm({ student, colleges, onDone }) {
+  const qc = useQueryClient();
+  const [form, setForm] = useState(() => ({
+    ...Object.fromEntries(FIELDS.map((f) => [f.key, student[f.key] ?? ''])),
+    college: student.college?._id,
+  }));
+  const save = useMutation({
+    mutationFn: (body) => api.patch(`/students/${student._id}`, body).then((r) => r.data),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['student', student._id] });
+      qc.invalidateQueries({ queryKey: ['students'] });
+      qc.invalidateQueries({ queryKey: ['student-filters'] });
+      onDone();
+    },
+  });
+
+  return (
+    <form className="card p-6" onSubmit={(e) => { e.preventDefault(); save.mutate(form); }}>
+      <h2 className="mb-4 font-semibold text-slate-900">Edit student</h2>
+      {save.isError && <div className="mb-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{errorMessage(save.error)}</div>}
+      <div className="grid gap-4 md:grid-cols-3">
+        {FIELDS.map((f) => (
+          <div key={f.key}>
+            <label className="label">{f.label}</label>
+            <input className="input" type={f.type || 'text'} required={f.required} value={form[f.key]}
+              onChange={(e) => setForm({ ...form, [f.key]: e.target.value })} />
+          </div>
+        ))}
+        <div>
+          <label className="label">College</label>
+          <select className="input" value={form.college} onChange={(e) => setForm({ ...form, college: e.target.value })}>
+            {colleges?.map((c) => <option key={c._id} value={c._id}>{c.name}</option>)}
+          </select>
+        </div>
+      </div>
+      <div className="mt-6 flex gap-2">
+        <button className="btn-primary" disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save changes'}</button>
+        <button type="button" className="btn-secondary" onClick={onDone}>Cancel</button>
+      </div>
+    </form>
+  );
+}
+
+export default function StudentProfile() {
+  const { id } = useParams();
+  const { isAdmin } = useAuth();
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const [editing, setEditing] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  const { data: s, isLoading, error } = useQuery({ queryKey: ['student', id], queryFn: () => api.get(`/students/${id}`).then((r) => r.data) });
+  const { data: filters } = useQuery({ queryKey: ['student-filters'], queryFn: () => api.get('/students/filters').then((r) => r.data), enabled: editing });
+
+  const del = useMutation({
+    mutationFn: () => api.delete(`/students/${id}`),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['students'] });
+      navigate('/students');
+    },
+  });
+
+  if (isLoading) return <Spinner />;
+  if (error) return <div className="card p-6 text-red-700">{errorMessage(error)}</div>;
+
+  const i = s.internship;
+
+  return (
+    <>
+      <Link to="/students" className="text-sm text-violet-700 hover:underline">← Back to students</Link>
+      <div className="mb-6 mt-3 flex flex-wrap items-start justify-between gap-4">
+        <div className="flex items-center gap-4">
+          <div className="flex h-14 w-14 items-center justify-center rounded-full bg-violet-100 text-xl font-semibold text-violet-700">
+            {s.name[0]}
+          </div>
+          <div>
+            <h1 className="text-2xl font-semibold text-slate-900">{s.name}</h1>
+            <div className="mt-1 flex items-center gap-2 text-sm text-slate-500">
+              {s.course}{s.department && ` · ${s.department}`} · <StatusBadge status={s.internshipStatus} />
+            </div>
+          </div>
+        </div>
+        {!editing && (
+          <div className="flex flex-wrap gap-2">
+            <button className="btn-primary" onClick={() => downloadFile(`/reports/student/${s._id}/scorecard.pdf`, 'scorecard.pdf')}>
+              Download scorecard (PDF)
+            </button>
+            {isAdmin && (
+              <>
+                <button className="btn-secondary" onClick={() => setEditing(true)}>Edit</button>
+                {!i && (confirmDelete ? (
+                  <>
+                    <button className="btn-danger" disabled={del.isPending} onClick={() => del.mutate()}>Confirm delete</button>
+                    <button className="btn-secondary" onClick={() => setConfirmDelete(false)}>Cancel</button>
+                  </>
+                ) : (
+                  <button className="btn-secondary text-red-600" onClick={() => setConfirmDelete(true)}>Delete</button>
+                ))}
+              </>
+            )}
+          </div>
+        )}
+      </div>
+      {del.isError && <div className="mb-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{errorMessage(del.error)}</div>}
+
+      {editing ? (
+        <EditForm student={s} colleges={filters?.colleges} onDone={() => setEditing(false)} />
+      ) : (
+        <div className="grid gap-6 lg:grid-cols-3">
+          <div className="card p-6 lg:col-span-2">
+            <h2 className="mb-4 font-semibold text-slate-900">Student details</h2>
+            <dl className="grid grid-cols-2 gap-x-6 gap-y-4 md:grid-cols-3">
+              <Detail label="Phone" value={s.phone} />
+              <Detail label="Email" value={s.email} />
+              <Detail label="Place" value={s.place} />
+              <Detail label="College" value={s.college?.name} />
+              <Detail label="Course" value={s.course} />
+              <Detail label="Department / Branch" value={s.department} />
+              <Detail label="Year of study" value={s.year && ordinalYear(s.year)} />
+              <Detail label="Year of passing" value={s.yearOfPassing} />
+              <Detail label="Interested in" value={s.interestedIn} />
+              <Detail label="Added on" value={formatDateTime(s.createdAt)} />
+              <Detail label="Last updated" value={formatDateTime(s.updatedAt)} />
+            </dl>
+          </div>
+
+          <div className="card p-6">
+            <h2 className="mb-4 font-semibold text-slate-900">Internship</h2>
+            {!i ? (
+              <p className="text-sm text-slate-500">
+                Not called yet. This student is <b className="text-emerald-700">eligible</b> for the one-day internship.
+              </p>
+            ) : (
+              <dl className="space-y-3">
+                <Detail label="Date" value={<Link className="text-violet-700 hover:underline" to={`/days/${i.day?._id}`}>{formatDayLong(i.day?.date)}</Link>} />
+                <Detail label="Attendance" value={<span className="capitalize">{i.attendance}</span>} />
+                {i.attendance === 'present' && (
+                  <div className="rounded-lg border border-slate-200">
+                    {ROUNDS.map((r) => (
+                      <div key={r} className="flex justify-between border-b border-slate-100 px-3 py-2 text-sm">
+                        <span className="text-slate-600">{ROUND_LABELS[r]}</span>
+                        <span className="tabular-nums font-medium">
+                          {i[r]?.marks ?? '—'} <span className="font-normal text-slate-400">/ {i.day?.maxMarks?.[r]}</span>
+                        </span>
+                      </div>
+                    ))}
+                    <div className="flex items-center justify-between bg-slate-50 px-3 py-2 text-sm">
+                      <span className="font-medium">Total</span>
+                      <span className="tabular-nums font-semibold">
+                        {i.total ?? '—'}
+                        <span className="font-normal text-slate-400"> / {ROUNDS.reduce((n, r) => n + (i.day?.maxMarks?.[r] || 0), 0)}</span>
+                        {i.percentage != null && <span className="ml-2">{i.percentage}%</span>}
+                      </span>
+                    </div>
+                  </div>
+                )}
+                {i.overallRemarks && <Detail label="Remarks" value={i.overallRemarks} />}
+              </dl>
+            )}
+            {s.internshipStatus === 'absent' && (
+              <p className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">Was absent. Can be added to another internship day.</p>
+            )}
+            {s.attemptHistory?.length > 0 && (
+              <div className="mt-5 border-t border-slate-100 pt-4">
+                <h3 className="mb-2 text-xs font-medium text-slate-500">Earlier internship days (absent)</h3>
+                <ul className="space-y-1.5 text-sm">
+                  {s.attemptHistory.map((a, idx) => (
+                    <li key={idx} className="flex justify-between">
+                      <Link className="text-slate-700 hover:text-violet-700" to={`/days/${a.day?._id}`}>{formatDay(a.day?.date)}</Link>
+                      <span className="capitalize text-amber-700">{a.outcome}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

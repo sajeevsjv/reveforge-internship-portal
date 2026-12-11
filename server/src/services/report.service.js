@@ -1,0 +1,133 @@
+import mongoose from 'mongoose';
+import { Student } from '../models/Student.js';
+import { InternshipDay } from '../models/InternshipDay.js';
+import { College } from '../models/College.js';
+import { buildStudentFilter } from '../controllers/student.controller.js';
+import { ROUNDS } from '../utils/scoring.js';
+
+const str = (v) => (v === undefined || v === null ? '' : String(v).trim());
+const num = (v) => {
+  const s = str(v);
+  if (!s) return null;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+};
+const dateOnly = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(str(v)) ? new Date(`${str(v)}T00:00:00.000Z`) : null);
+
+/**
+ * Report filter = normal student filters + internship / score filters:
+ *   day, from, to (internship date range), assessed=true,
+ *   minPercentage, maxPercentage, minAptitude, minGd, minHr
+ */
+export async function buildReportFilter(q) {
+  const filter = buildStudentFilter({ ...q, day: undefined });
+  const and = [];
+
+  const from = dateOnly(q.from);
+  const to = dateOnly(q.to);
+  if (mongoose.isValidObjectId(str(q.day))) {
+    and.push({ 'internship.day': new mongoose.Types.ObjectId(str(q.day)) });
+  } else if (from || to) {
+    const range = {};
+    if (from) range.$gte = from;
+    if (to) range.$lte = to;
+    const days = await InternshipDay.find({ date: range }).select('_id').lean();
+    and.push({ 'internship.day': { $in: days.map((d) => d._id) } });
+  }
+
+  if (str(q.assessed) === 'true') and.push({ 'internship.percentage': { $type: 'number' } });
+
+  const pct = {};
+  if (num(q.minPercentage) !== null) pct.$gte = num(q.minPercentage);
+  if (num(q.maxPercentage) !== null) pct.$lte = num(q.maxPercentage);
+  if (Object.keys(pct).length) and.push({ 'internship.percentage': pct });
+
+  const roundParam = { aptitude: 'minAptitude', gd: 'minGd', hr: 'minHr' };
+  for (const r of ROUNDS) {
+    const min = num(q[roundParam[r]]);
+    if (min !== null) and.push({ [`internship.${r}.marks`]: { $gte: min } });
+  }
+
+  if (and.length) filter.$and = [...(filter.$and || []), ...and];
+  return filter;
+}
+
+const SORTS = {
+  name: { name: 1, _id: 1 },
+  '-percentage': { 'internship.percentage': -1, name: 1 },
+  percentage: { 'internship.percentage': 1, name: 1 },
+  '-aptitude': { 'internship.aptitude.marks': -1, name: 1 },
+  '-gd': { 'internship.gd.marks': -1, name: 1 },
+  '-hr': { 'internship.hr.marks': -1, name: 1 },
+  '-date': { 'internship.assignedAt': -1, name: 1 },
+};
+
+export async function findReportStudents(q, { page = 1, limit = 25 } = {}) {
+  const filter = await buildReportFilter(q);
+  const sort = SORTS[str(q.sort)] || SORTS['-percentage'];
+  const [items, total] = await Promise.all([
+    Student.find(filter)
+      .sort(sort)
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .populate('college', 'name')
+      .populate('internship.day', 'title date maxMarks')
+      .lean(),
+    Student.countDocuments(filter),
+  ]);
+  return { items, total };
+}
+
+/** Summary over everything matching the filter (not just one page). */
+export async function reportSummary(q) {
+  const filter = await buildReportFilter(q);
+  const [row] = await Student.aggregate([
+    { $match: filter },
+    {
+      $group: {
+        _id: null,
+        students: { $sum: 1 },
+        assessed: { $sum: { $cond: [{ $isNumber: '$internship.percentage' }, 1, 0] } },
+        avgPercentage: { $avg: '$internship.percentage' },
+        maxPercentage: { $max: '$internship.percentage' },
+        minPercentage: { $min: '$internship.percentage' },
+        avgAptitude: { $avg: '$internship.aptitude.marks' },
+        avgGd: { $avg: '$internship.gd.marks' },
+        avgHr: { $avg: '$internship.hr.marks' },
+      },
+    },
+  ]);
+  const round1 = (v) => (v == null ? null : Math.round(v * 10) / 10);
+  if (!row) return { students: 0, assessed: 0, avgPercentage: null, maxPercentage: null, minPercentage: null, avgAptitude: null, avgGd: null, avgHr: null };
+  const { _id, ...rest } = row;
+  return Object.fromEntries(Object.entries(rest).map(([k, v]) => [k, typeof v === 'number' ? round1(v) : v]));
+}
+
+/** Human-readable description of the active filters, for PDF / Excel headers. */
+export async function describeFilters(q) {
+  const parts = [];
+  if (str(q.q)) parts.push(`Search "${str(q.q)}"`);
+  if (mongoose.isValidObjectId(str(q.college))) {
+    const c = await College.findById(str(q.college)).select('name').lean();
+    if (c) parts.push(`College: ${c.name}`);
+  }
+  const labels = {
+    course: 'Course', department: 'Department', year: 'Year', yearOfPassing: 'Year of passing',
+    interestedIn: 'Interested in', place: 'Place', status: 'Status',
+  };
+  for (const [k, label] of Object.entries(labels)) if (str(q[k])) parts.push(`${label}: ${str(q[k])}`);
+  if (mongoose.isValidObjectId(str(q.day))) {
+    const d = await InternshipDay.findById(str(q.day)).select('title').lean();
+    if (d) parts.push(d.title);
+  } else {
+    if (dateOnly(q.from)) parts.push(`From ${str(q.from)}`);
+    if (dateOnly(q.to)) parts.push(`To ${str(q.to)}`);
+  }
+  if (str(q.assessed) === 'true') parts.push('Assessed only');
+  if (num(q.minPercentage) !== null) parts.push(`Score >= ${num(q.minPercentage)}%`);
+  if (num(q.maxPercentage) !== null) parts.push(`Score <= ${num(q.maxPercentage)}%`);
+  if (num(q.minAptitude) !== null) parts.push(`Aptitude >= ${num(q.minAptitude)}`);
+  if (num(q.minGd) !== null) parts.push(`GD >= ${num(q.minGd)}`);
+  if (num(q.minHr) !== null) parts.push(`HR >= ${num(q.minHr)}`);
+  return parts.length ? parts.join(' · ') : 'All students';
+}

@@ -1,0 +1,567 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import { api, downloadFile, errorMessage } from '../api/client';
+import Spinner from '../components/Spinner';
+import Pagination from '../components/Pagination';
+import StatusBadge from '../components/StatusBadge';
+import DayForm from '../components/DayForm';
+import DayStatusBadge from '../components/DayStatusBadge';
+import StudentFilters from '../components/StudentFilters';
+import AssignFromFile from '../components/AssignFromFile';
+import MarksSheet from '../components/MarksSheet';
+import { useAuth } from '../context/AuthContext';
+import { formatDayLong, ordinalYear, todayInput, toInputDate } from '../utils/format';
+import { ROUNDS } from '../utils/scoring';
+
+const ASSIGNABLE = ['eligible', 'absent'];
+
+function Notice({ tone = 'info', children, onClose }) {
+  const styles = {
+    info: 'bg-violet-50 text-violet-800 border-violet-200',
+    success: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+    error: 'bg-red-50 text-red-700 border-red-200',
+    warn: 'bg-amber-50 text-amber-800 border-amber-200',
+  };
+  return (
+    <div className={`mb-4 flex items-start justify-between gap-4 rounded-lg border px-4 py-3 text-sm ${styles[tone]}`}>
+      <div>{children}</div>
+      {onClose && <button className="opacity-60 hover:opacity-100" onClick={onClose}>✕</button>}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ participants tab
+
+function AttendanceButtons({ value, disabled, onChange }) {
+  const opts = [
+    ['present', 'Present', 'bg-emerald-600 text-white', 'hover:bg-emerald-50 hover:text-emerald-700'],
+    ['absent', 'Absent', 'bg-amber-500 text-white', 'hover:bg-amber-50 hover:text-amber-700'],
+  ];
+  return (
+    <div className="inline-flex overflow-hidden rounded-lg border border-slate-300">
+      {opts.map(([key, label, active, hover]) => (
+        <button
+          key={key}
+          disabled={disabled}
+          onClick={() => onChange(value === key ? 'pending' : key)}
+          title={value === key ? 'Click again to reset to pending' : ''}
+          className={`px-3 py-1 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-50 ${value === key ? active : `bg-white text-slate-600 ${hover}`}`}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function ParticipantsTab({ day, isAdmin, onChanged, setNotice, onOpenMarks }) {
+  const { data, isLoading } = useQuery({
+    queryKey: ['participants', day._id],
+    queryFn: () => api.get(`/days/${day._id}/participants`).then((r) => r.data.items),
+  });
+  const [selected, setSelected] = useState(new Set());
+  const [busy, setBusy] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState(null);
+
+  const locked = day.status === 'completed';
+  const canEdit = day.canEvaluate && !locked; // admin, or an evaluator assigned to this day
+  const started = toInputDate(day.date) <= todayInput();
+  const canMarkAttendance = canEdit && started;
+
+  const run = async (fn, success) => {
+    setBusy(true);
+    try {
+      const res = await fn();
+      if (success) setNotice({ tone: 'success', text: typeof success === 'function' ? success(res) : success });
+      onChanged();
+    } catch (err) {
+      setNotice({ tone: 'error', text: errorMessage(err) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const setAttendance = (ids, attendance) =>
+    run(
+      () => api.patch(`/days/${day._id}/attendance`, { updates: ids.map((studentId) => ({ studentId, attendance })) }),
+      ids.length > 1
+        ? (res) => `${res.data.updated} marked ${attendance}${res.data.skipped ? ` · ${res.data.skipped} unchanged (already ${attendance}, or have marks so stay present)` : ''}`
+        : null
+    ).then(() => setSelected(new Set()));
+
+  const remove = (id) =>
+    run(() => api.delete(`/days/${day._id}/participants/${id}`), 'Student removed from this day').then(() => setConfirmRemove(null));
+
+  if (isLoading) return <Spinner />;
+  const items = data || [];
+  const allSelected = items.length > 0 && items.every((s) => selected.has(s._id));
+  const toggle = (id) => {
+    const next = new Set(selected);
+    next.has(id) ? next.delete(id) : next.add(id);
+    setSelected(next);
+  };
+  const showActions = isAdmin && !locked;
+  const colCount = 5 + (canMarkAttendance ? 1 : 0) + (showActions ? 1 : 0);
+
+  return (
+    <div className="card overflow-hidden">
+      {canMarkAttendance && items.length > 0 && (
+        <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 bg-slate-50 px-4 py-3 text-sm">
+          <span className="text-slate-600">{selected.size ? `${selected.size} selected` : 'Select students to mark attendance in bulk'}</span>
+          <button className="btn-secondary py-1.5" disabled={!selected.size || busy} onClick={() => setAttendance([...selected], 'present')}>
+            Mark present
+          </button>
+          <button className="btn-secondary py-1.5" disabled={!selected.size || busy} onClick={() => setAttendance([...selected], 'absent')}>
+            Mark absent
+          </button>
+          <button className="ml-auto text-xs font-medium text-violet-700 hover:underline" onClick={onOpenMarks}>Attendance &amp; marks together in the marks sheet →</button>
+        </div>
+      )}
+      {canEdit && !started && items.length > 0 && (
+        <div className="border-b border-slate-200 bg-slate-50 px-4 py-2.5 text-xs text-slate-500">
+          Attendance and marks can be entered from {formatDayLong(day.date)}.
+        </div>
+      )}
+      {!day.canEvaluate && !locked && (
+        <div className="border-b border-slate-200 bg-slate-50 px-4 py-2.5 text-xs text-slate-500">
+          View only: you are not an evaluator for this internship day.
+        </div>
+      )}
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[960px]">
+          <thead className="bg-slate-50">
+            <tr>
+              {canMarkAttendance && (
+                <th className="th w-10">
+                  <input type="checkbox" checked={allSelected} onChange={() => setSelected(allSelected ? new Set() : new Set(items.map((s) => s._id)))} />
+                </th>
+              )}
+              <th className="th">Student</th>
+              <th className="th">College / Course</th>
+              <th className="th">Interested in</th>
+              <th className="th">Attendance</th>
+              <th className="th">Marks</th>
+              {showActions && <th className="th" />}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {items.map((s) => {
+              const i = s.internship;
+              const attendanceMarked = i.attendance !== 'pending';
+              return (
+                  <tr key={s._id}>
+                    {canMarkAttendance && (
+                      <td className="td"><input type="checkbox" checked={selected.has(s._id)} onChange={() => toggle(s._id)} /></td>
+                    )}
+                    <td className="td">
+                      <Link to={`/students/${s._id}`} className="font-medium text-slate-900 hover:text-violet-700">{s.name}</Link>
+                      <div className="text-xs tabular-nums text-slate-500">{s.phone}</div>
+                    </td>
+                    <td className="td">
+                      <div className="max-w-[220px] truncate" title={s.college?.name}>{s.college?.name}</div>
+                      <div className="text-xs text-slate-500">{s.course}{s.year && ` · ${ordinalYear(s.year)}`}</div>
+                    </td>
+                    <td className="td">{s.interestedIn || '—'}</td>
+                    <td className="td">
+                      {canMarkAttendance ? (
+                        <AttendanceButtons value={i.attendance} disabled={busy} onChange={(a) => setAttendance([s._id], a)} />
+                      ) : (
+                        <span className="text-xs capitalize">{i.attendance}</span>
+                      )}
+                    </td>
+                    <td className="td whitespace-nowrap">
+                      <div className="flex items-center gap-3">
+                        {i.attendance !== 'present' ? (
+                          <span className="text-xs text-slate-400">—</span>
+                        ) : i.percentage != null ? (
+                          <span className="text-sm tabular-nums">
+                            <span className="text-slate-500">{ROUNDS.map((r) => i[r]?.marks).join(' + ')} = </span>
+                            <b>{i.total}</b> · {i.percentage}%
+                          </span>
+                        ) : (
+                          <span className="text-xs text-amber-600">{i.total != null ? `${i.total} so far` : 'Not marked'}</span>
+                        )}
+                        {canMarkAttendance && i.attendance === 'present' && (
+                          <button className="text-xs font-medium text-violet-700 hover:underline" onClick={onOpenMarks}>
+                            {i.total != null ? 'Edit marks' : 'Enter marks'}
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                    {showActions && (
+                      <td className="td text-right">
+                        {!attendanceMarked &&
+                          (confirmRemove === s._id ? (
+                            <span className="whitespace-nowrap text-xs">
+                              <button className="font-medium text-red-600 hover:underline" disabled={busy} onClick={() => remove(s._id)}>Confirm</button>
+                              {' · '}
+                              <button className="text-slate-500 hover:underline" onClick={() => setConfirmRemove(null)}>Cancel</button>
+                            </span>
+                          ) : (
+                            <button className="text-xs text-slate-500 hover:text-red-600" onClick={() => setConfirmRemove(s._id)}>Remove</button>
+                          ))}
+                      </td>
+                    )}
+                  </tr>
+              );
+            })}
+            {!items.length && (
+              <tr><td colSpan={colCount} className="td py-10 text-center text-slate-400">No students assigned yet.{isAdmin && !locked && ' Use the “Add students” tab.'}</td></tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ add students tab
+
+function AddStudentsTab({ day, seatsLeft, onAdded, setNotice }) {
+  const [values, setValues] = useState({});
+  const [search, setSearch] = useState('');
+  const [q, setQ] = useState('');
+  const [page, setPage] = useState(1);
+  const [selected, setSelected] = useState(new Map()); // id -> name
+  const [pick, setPick] = useState({ count: '', perCollege: '' });
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    const t = setTimeout(() => { setQ(search); setPage(1); }, 350);
+    return () => clearTimeout(t);
+  }, [search]);
+
+  const params = useMemo(() => {
+    const p = new URLSearchParams(Object.entries(values).filter(([, v]) => v));
+    if (q) p.set('q', q);
+    return p;
+  }, [values, q]);
+
+  const { data: options } = useQuery({ queryKey: ['student-filters'], queryFn: () => api.get('/students/filters').then((r) => r.data) });
+  const { data, isLoading, isFetching } = useQuery({
+    queryKey: ['candidates', day._id, params.toString(), page],
+    queryFn: () => api.get(`/days/${day._id}/candidates?${params}&page=${page}&limit=25`).then((r) => r.data),
+    placeholderData: keepPreviousData,
+  });
+
+  const toggle = (s) => {
+    const next = new Map(selected);
+    next.has(s._id) ? next.delete(s._id) : next.set(s._id, s.name);
+    setSelected(next);
+  };
+  const pageIds = data?.items || [];
+  const pageAllSelected = pageIds.length > 0 && pageIds.every((s) => selected.has(s._id));
+  const togglePage = () => {
+    const next = new Map(selected);
+    pageIds.forEach((s) => (pageAllSelected ? next.delete(s._id) : next.set(s._id, s.name)));
+    setSelected(next);
+  };
+
+  const randomPick = async () => {
+    const count = Number(pick.count) || seatsLeft;
+    if (count < 1) return;
+    setBusy(true);
+    try {
+      const p = new URLSearchParams(params);
+      p.set('count', String(Math.min(count, seatsLeft)));
+      if (Number(pick.perCollege) > 0) p.set('perCollege', pick.perCollege);
+      const { data: res } = await api.get(`/days/${day._id}/candidates/pick?${p}`);
+      setSelected(new Map(res.ids.map((id) => [id, ''])));
+      setNotice({ tone: 'info', text: `Randomly selected ${res.ids.length} of ${res.matched} matching students. Review and click “Add”.` });
+    } catch (err) {
+      setNotice({ tone: 'error', text: errorMessage(err) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const add = async () => {
+    setBusy(true);
+    try {
+      const { data: res } = await api.post(`/days/${day._id}/participants`, { studentIds: [...selected.keys()] });
+      const skipped = res.skipped.map((s) => (s.name ? `${s.name} (${s.reason})` : s.reason)).join(', ');
+      setNotice({ tone: res.skipped.length ? 'warn' : 'success', text: `${res.added} student(s) added to ${day.title}.${skipped ? ` Skipped: ${skipped}` : ''}` });
+      setSelected(new Map());
+      onAdded();
+    } catch (err) {
+      setNotice({ tone: 'error', text: errorMessage(err) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const over = selected.size > seatsLeft;
+
+  return (
+    <>
+      <div className="card mb-4 p-4">
+        <input className="input mb-3" placeholder="Search by name, phone, place…" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <StudentFilters
+          options={options}
+          values={values}
+          statuses={ASSIGNABLE}
+          keys={['college', 'course', 'department', 'year', 'yearOfPassing', 'interestedIn', 'place', 'status']}
+          onChange={(k, v) => { setValues({ ...values, [k]: v }); setPage(1); }}
+        />
+        <div className="mt-4 flex flex-wrap items-end gap-3 rounded-lg bg-violet-50 p-3">
+          <div className="text-sm font-medium text-violet-900">Random pick from these results:</div>
+          <div className="w-28">
+            <label className="label">How many</label>
+            <input type="number" min="1" className="input py-1.5" placeholder={String(seatsLeft)} value={pick.count} onChange={(e) => setPick({ ...pick, count: e.target.value })} />
+          </div>
+          <div className="w-36">
+            <label className="label">Max per college</label>
+            <input type="number" min="0" className="input py-1.5" placeholder="No limit" value={pick.perCollege} onChange={(e) => setPick({ ...pick, perCollege: e.target.value })} />
+          </div>
+          <button className="btn-secondary py-1.5" disabled={busy || seatsLeft < 1} onClick={randomPick}>Pick randomly</button>
+        </div>
+      </div>
+
+      <div className="sticky top-0 z-10 mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+        <div className="text-sm">
+          <b>{selected.size}</b> selected · <span className={over ? 'font-medium text-red-600' : 'text-slate-600'}>{seatsLeft} seat(s) left</span>
+          {selected.size > 0 && <button className="ml-3 text-violet-700 hover:underline" onClick={() => setSelected(new Map())}>Clear</button>}
+        </div>
+        <button className="btn-primary" disabled={!selected.size || over || busy} onClick={add}>
+          {busy ? 'Working…' : `Add ${selected.size || ''} to ${day.title}`}
+        </button>
+      </div>
+
+      <div className="card overflow-hidden">
+        <div className="border-b border-slate-200 px-4 py-2.5 text-xs text-slate-500">
+          {data ? `${data.total} students can be added` : ''}{isFetching && ' · updating…'} · Students who already completed the internship are never shown.
+        </div>
+        {isLoading ? <Spinner /> : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[960px]">
+              <thead className="bg-slate-50">
+                <tr>
+                  <th className="th w-10"><input type="checkbox" checked={pageAllSelected} onChange={togglePage} /></th>
+                  {['Name', 'College', 'Course', 'Year', 'Interested in', 'Place', 'Status'].map((h) => <th key={h} className="th">{h}</th>)}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {data.items.map((s) => (
+                  <tr key={s._id} className={`cursor-pointer ${selected.has(s._id) ? 'bg-violet-50' : 'hover:bg-slate-50'}`} onClick={() => toggle(s)}>
+                    <td className="td"><input type="checkbox" checked={selected.has(s._id)} onChange={() => toggle(s)} onClick={(e) => e.stopPropagation()} /></td>
+                    <td className="td">
+                      <div className="font-medium text-slate-900">{s.name}</div>
+                      <div className="text-xs tabular-nums text-slate-500">{s.phone}</div>
+                    </td>
+                    <td className="td max-w-[200px] truncate" title={s.college?.name}>{s.college?.name}</td>
+                    <td className="td">{s.course}{s.department && <div className="text-xs text-slate-500">{s.department}</div>}</td>
+                    <td className="td whitespace-nowrap">{ordinalYear(s.year)}</td>
+                    <td className="td">{s.interestedIn || '—'}</td>
+                    <td className="td">{s.place || '—'}</td>
+                    <td className="td">
+                      <StatusBadge status={s.internshipStatus} />
+                      {s.internshipStatus !== 'eligible' && <div className="mt-0.5 text-[11px] text-slate-400">missed earlier</div>}
+                    </td>
+                  </tr>
+                ))}
+                {!data.items.length && <tr><td colSpan={8} className="td py-10 text-center text-slate-400">No students match these filters</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {data && <Pagination {...data} onChange={setPage} />}
+      </div>
+    </>
+  );
+}
+
+// ------------------------------------------------------------------ page
+
+export default function DayDetail() {
+  const { id } = useParams();
+  const { isAdmin } = useAuth();
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const [tab, setTab] = useState(isAdmin ? 'participants' : 'marks');
+  const [marksOpened, setMarksOpened] = useState(!isAdmin);
+  const openTab = (key) => {
+    if (key === 'marks') setMarksOpened(true);
+    setTab(key);
+  };
+  const [missingConfirm, setMissingConfirm] = useState(0);
+  const [editing, setEditing] = useState(false);
+  const [notice, setNoticeState] = useState(null);
+  const [pendingConfirm, setPendingConfirm] = useState(0);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  const setNotice = (n) => setNoticeState(n);
+  const { data: day, isLoading, error } = useQuery({ queryKey: ['day', id], queryFn: () => api.get(`/days/${id}`).then((r) => r.data) });
+
+  const refresh = () => {
+    ['day', 'participants', 'candidates', 'days', 'students', 'dashboard', 'student'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+  };
+
+  if (isLoading) return <Spinner />;
+  if (error) return <div className="card p-6 text-red-700">{errorMessage(error)}</div>;
+
+  const c = day.counts;
+  const seatsLeft = Math.max(0, day.capacity - c.total);
+  const locked = day.status === 'completed';
+
+  const changeStatus = async (status, markPendingAbsent = false, allowMissingMarks = false) => {
+    try {
+      await api.patch(`/days/${id}/status`, { status, markPendingAbsent, allowMissingMarks });
+      setPendingConfirm(0);
+      setMissingConfirm(0);
+      setNotice({ tone: 'success', text: status === 'completed' ? 'Internship day completed.' : `Day marked ${status}.` });
+      refresh();
+    } catch (err) {
+      const { pending, missingMarks } = err?.response?.data?.details || {};
+      if (pending) setPendingConfirm(pending);
+      else if (missingMarks) setMissingConfirm(missingMarks);
+      else setNotice({ tone: 'error', text: errorMessage(err) });
+    }
+  };
+
+  const save = async (body) => {
+    await api.patch(`/days/${id}`, body);
+    setEditing(false);
+    setNotice({ tone: 'success', text: 'Internship day updated.' });
+    refresh();
+  };
+
+  const remove = async () => {
+    try {
+      await api.delete(`/days/${id}`);
+      ['days', 'students', 'dashboard', 'candidates', 'student'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+      navigate('/days');
+    } catch (err) {
+      setConfirmDelete(false);
+      setNotice({ tone: 'error', text: errorMessage(err) });
+    }
+  };
+
+  const dateStr = toInputDate(day.date);
+  // A planned internship can be deleted until it actually takes place (no attendance yet).
+  const canDelete = isAdmin && !locked && c.present + c.absent === 0;
+  const isPast = dateStr < todayInput();
+
+  return (
+    <>
+      <Link to="/days" className="text-sm text-violet-700 hover:underline">← All internship days</Link>
+      <div className="mb-6 mt-3 flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-3">
+            <h1 className="text-2xl font-semibold text-slate-900">{day.title}</h1>
+            <DayStatusBadge status={day.status} />
+          </div>
+          <p className="mt-1 text-sm text-slate-500">
+            {formatDayLong(day.date)} · {day.venue} · Marks: Aptitude {day.maxMarks.aptitude}, GD {day.maxMarks.gd}, HR {day.maxMarks.hr}
+          </p>
+          <p className="mt-1 text-sm text-slate-600">
+            Evaluators: {day.evaluators?.length ? day.evaluators.map((e) => e.name).join(', ') : <span className="text-slate-400">none assigned (admins can enter marks)</span>}
+          </p>
+          {day.notes && <p className="mt-1 text-sm text-slate-600">📝 {day.notes}</p>}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button className="btn-primary" onClick={() => downloadFile(`/reports/day/${id}/result-sheet.pdf`, 'result-sheet.pdf')}>Result sheet (PDF)</button>
+          <button className="btn-secondary" onClick={() => downloadFile(`/reports/day/${id}/result-sheet.xlsx`, 'result-sheet.xlsx')}>Excel</button>
+          <button className="btn-secondary" onClick={() => downloadFile(`/days/${id}/participants.csv`, `internship-${dateStr}.csv`)}>Contact list (CSV)</button>
+          {isAdmin && !editing && (
+            <>
+              {!locked && <button className="btn-secondary" onClick={() => setEditing(true)}>Edit</button>}
+              {day.status === 'planned' && <button className="btn-secondary" onClick={() => changeStatus('ongoing')}>Start day</button>}
+              {day.status !== 'completed' && (isPast || day.status === 'ongoing' || dateStr === todayInput()) && (
+                <button className="btn-primary" onClick={() => changeStatus('completed')}>Complete day</button>
+              )}
+              {locked && <button className="btn-secondary" onClick={() => changeStatus('ongoing')}>Reopen</button>}
+              {canDelete && !confirmDelete && (
+                <button className="btn-secondary text-red-600" onClick={() => setConfirmDelete(true)}>Delete internship</button>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+
+      {notice && <Notice tone={notice.tone} onClose={() => setNotice(null)}>{notice.text}</Notice>}
+      {confirmDelete && (
+        <Notice tone="error" onClose={() => setConfirmDelete(false)}>
+          <b>Delete {day.title}?</b>{' '}
+          {c.total > 0
+            ? `The ${c.total} assigned student(s) will be released back to their previous status, so they can be added to another day. `
+            : ''}
+          This can't be undone.
+          <div className="mt-3 flex gap-2">
+            <button className="btn-danger py-1.5" onClick={remove}>Yes, delete internship</button>
+            <button className="btn-secondary py-1.5" onClick={() => setConfirmDelete(false)}>Cancel</button>
+          </div>
+        </Notice>
+      )}
+      {pendingConfirm > 0 && (
+        <Notice tone="warn" onClose={() => setPendingConfirm(0)}>
+          {pendingConfirm} student(s) have no attendance marked.{' '}
+          <button className="font-semibold underline" onClick={() => changeStatus('completed', true, missingConfirm > 0)}>Mark them absent and complete the day</button>
+          {' '}or mark attendance first. Absent students can be added to another day later.
+        </Notice>
+      )}
+
+      {missingConfirm > 0 && (
+        <Notice tone="warn" onClose={() => setMissingConfirm(0)}>
+          {missingConfirm} present student(s) don't have all three marks yet, so they will have no total percentage.{' '}
+          <button className="font-semibold underline" onClick={() => openTab('marks')}>Enter marks</button>
+          {' '}or{' '}
+          <button className="font-semibold underline" onClick={() => changeStatus('completed', true, true)}>complete anyway</button>.
+        </Notice>
+      )}
+
+      {editing && <DayForm initial={day} marksLocked={day.marksEntered} onSubmit={save} onCancel={() => setEditing(false)} />}
+
+      <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-6">
+        {[
+          ['Seats filled', `${c.total} / ${day.capacity}`, 'text-slate-900'],
+          ['Present', c.present, 'text-emerald-700'],
+          ['Absent', c.absent, 'text-amber-700'],
+          ['Not marked', c.pending, 'text-slate-500'],
+          ['Marks done', `${c.scored} / ${c.present}`, 'text-violet-700'],
+          ['Avg score', c.avgPercentage != null ? `${c.avgPercentage}%` : '—', 'text-violet-700'],
+        ].map(([label, value, tone]) => (
+          <div key={label} className="card p-4">
+            <div className="text-xs text-slate-500">{label}</div>
+            <div className={`mt-1 text-2xl font-semibold tabular-nums ${tone}`}>{value}</div>
+          </div>
+        ))}
+      </div>
+
+      <div className="mb-4 flex gap-1 border-b border-slate-200">
+        {[
+          ['participants', `Participants (${c.total})`],
+          ['marks', `Enter marks (${c.scored} / ${c.total - c.absent})`],
+          ...(isAdmin && !locked
+            ? [
+                ['add', `Add students${seatsLeft ? ` · ${seatsLeft} seats left` : ' · full'}`],
+                ['file', 'Assign from Excel / CSV'],
+              ]
+            : []),
+        ].map(([key, label]) => (
+          <button
+            key={key}
+            onClick={() => openTab(key)}
+            className={`-mb-px border-b-2 px-4 py-2 text-sm font-medium ${tab === key ? 'border-violet-700 text-violet-700' : 'border-transparent text-slate-500 hover:text-slate-800'}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {/* The marks sheet stays mounted once opened, so unsaved marks survive a tab switch. */}
+      {marksOpened && (
+        <div className={tab === 'marks' ? '' : 'hidden'}>
+          <MarksSheet day={day} setNotice={setNotice} onSaved={refresh} />
+        </div>
+      )}
+      {tab === 'marks' ? null : tab === 'add' && isAdmin && !locked ? (
+        <AddStudentsTab day={day} seatsLeft={seatsLeft} setNotice={setNotice} onAdded={refresh} />
+      ) : tab === 'file' && isAdmin && !locked ? (
+        <AssignFromFile day={day} setNotice={setNotice} onAssigned={() => { refresh(); setTab('participants'); }} />
+      ) : (
+        <ParticipantsTab day={day} isAdmin={isAdmin} setNotice={setNotice} onChanged={refresh} onOpenMarks={() => openTab('marks')} />
+      )}
+    </>
+  );
+}

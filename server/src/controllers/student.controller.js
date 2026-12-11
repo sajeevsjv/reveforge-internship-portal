@@ -1,0 +1,170 @@
+import mongoose from 'mongoose';
+import { Student, STUDENT_STATUSES } from '../models/Student.js';
+import { College } from '../models/College.js';
+import { ApiError } from '../utils/ApiError.js';
+import {
+  clean, normalizePhone, normalizeEmail, normalizeYear, normalizePassingYear,
+  formatName, formatPlace, formatDepartment, escapeRegex,
+} from '../utils/normalize.js';
+
+const str = (v) => (v === undefined || v === null ? '' : String(v).trim());
+const isId = (v) => mongoose.isValidObjectId(v);
+
+/** Builds a Mongo filter from query-string params (all coerced to strings to avoid operator injection). */
+export function buildStudentFilter(q) {
+  const filter = {};
+  const search = str(q.q);
+  if (search) {
+    const rx = new RegExp(escapeRegex(search), 'i');
+    const digits = search.replace(/\D/g, '');
+    filter.$or = [{ name: rx }, { email: rx }, { place: rx }, { course: rx }, { department: rx }];
+    if (digits.length >= 3) filter.$or.push({ phone: new RegExp(escapeRegex(digits)) });
+  }
+  if (isId(str(q.college))) filter.college = str(q.college);
+  for (const f of ['course', 'department', 'interestedIn', 'place']) {
+    if (str(q[f])) filter[f] = str(q[f]);
+  }
+  if (str(q.year) && !Number.isNaN(Number(q.year))) filter.year = Number(q.year);
+  if (str(q.yearOfPassing) && !Number.isNaN(Number(q.yearOfPassing))) filter.yearOfPassing = Number(q.yearOfPassing);
+  if (STUDENT_STATUSES.includes(str(q.status))) filter.internshipStatus = str(q.status);
+  if (isId(str(q.day))) filter['internship.day'] = str(q.day);
+  return filter;
+}
+
+const SORTS = {
+  name: { name: 1 },
+  '-name': { name: -1 },
+  newest: { createdAt: -1 },
+  oldest: { createdAt: 1 },
+  year: { year: 1, name: 1 },
+  '-year': { year: -1, name: 1 },
+  '-score': { 'internship.percentage': -1, name: 1 },
+};
+
+export async function listStudents(req, res) {
+  const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+  const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 25));
+  const filter = buildStudentFilter(req.query);
+  const sort = SORTS[str(req.query.sort)] || SORTS.newest;
+
+  const [items, total] = await Promise.all([
+    Student.find(filter)
+      .sort(sort)
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .populate('college', 'name city')
+      .lean(),
+    Student.countDocuments(filter),
+  ]);
+  res.json({ items, total, page, limit, pages: Math.ceil(total / limit) || 1 });
+}
+
+/** Distinct values for filter dropdowns. */
+export async function filterOptions(_req, res) {
+  const [colleges, courses, departments, years, yearsOfPassing, interests, places] = await Promise.all([
+    College.find().sort({ name: 1 }).select('name city').lean(),
+    Student.distinct('course'),
+    Student.distinct('department'),
+    Student.distinct('year'),
+    Student.distinct('yearOfPassing'),
+    Student.distinct('interestedIn'),
+    Student.distinct('place'),
+  ]);
+  const sorted = (arr) => arr.filter((v) => v !== null && v !== undefined && v !== '').sort((a, b) => (a > b ? 1 : -1));
+  res.json({
+    colleges,
+    courses: sorted(courses),
+    departments: sorted(departments),
+    years: sorted(years),
+    yearsOfPassing: sorted(yearsOfPassing),
+    interests: sorted(interests),
+    places: sorted(places),
+    statuses: STUDENT_STATUSES,
+  });
+}
+
+export async function getStudent(req, res) {
+  const student = await Student.findById(req.params.id)
+    .populate('college', 'name city')
+    .populate('internship.day')
+    .populate('attemptHistory.day', 'date title')
+    .populate('internship.aptitude.evaluatedBy internship.gd.evaluatedBy internship.hr.evaluatedBy', 'name');
+  if (!student) throw new ApiError(404, 'Student not found');
+  res.json(student);
+}
+
+/** Normalizes editable profile fields from a request body. Only keys present in body are returned. */
+function profileUpdate(body) {
+  const set = {};
+  const unset = {};
+  const has = (k) => Object.prototype.hasOwnProperty.call(body, k);
+
+  if (has('name')) {
+    set.name = formatName(body.name);
+    if (!set.name) throw new ApiError(400, 'Name is required');
+  }
+  if (has('phone')) {
+    set.phone = normalizePhone(body.phone);
+    if (!set.phone) throw new ApiError(400, 'Enter a valid 10-digit mobile number');
+  }
+  if (has('email')) {
+    const e = normalizeEmail(body.email);
+    if (e.invalid) throw new ApiError(400, 'Invalid email');
+    if (e.value) set.email = e.value;
+    else unset.email = 1;
+  }
+  if (has('course')) {
+    set.course = clean(body.course);
+    if (!set.course) throw new ApiError(400, 'Course is required');
+  }
+  if (has('college')) {
+    if (!isId(str(body.college))) throw new ApiError(400, 'Invalid college');
+    set.college = str(body.college);
+  }
+  const optional = {
+    department: formatDepartment,
+    interestedIn: clean,
+    place: formatPlace,
+    year: (v) => normalizeYear(v) ?? undefined,
+    yearOfPassing: (v) => normalizePassingYear(v) ?? undefined,
+  };
+  for (const [k, fn] of Object.entries(optional)) {
+    if (!has(k)) continue;
+    const v = fn(body[k]);
+    if (v === undefined) unset[k] = 1;
+    else set[k] = v;
+  }
+  return { set, unset };
+}
+
+export async function createStudent(req, res) {
+  const { set } = profileUpdate({ ...req.body });
+  for (const f of ['name', 'phone', 'course', 'college']) {
+    if (!set[f]) throw new ApiError(400, `${f} is required`);
+  }
+  if (!(await College.exists({ _id: set.college }))) throw new ApiError(400, 'College not found');
+  const student = await Student.create(set);
+  res.status(201).json(student);
+}
+
+export async function updateStudent(req, res) {
+  const { set, unset } = profileUpdate(req.body || {});
+  if (set.college && !(await College.exists({ _id: set.college }))) throw new ApiError(400, 'College not found');
+  const update = {};
+  if (Object.keys(set).length) update.$set = set;
+  if (Object.keys(unset).length) update.$unset = unset;
+  const student = await Student.findByIdAndUpdate(req.params.id, update, { new: true, runValidators: true })
+    .populate('college', 'name city');
+  if (!student) throw new ApiError(404, 'Student not found');
+  res.json(student);
+}
+
+export async function deleteStudent(req, res) {
+  const student = await Student.findById(req.params.id);
+  if (!student) throw new ApiError(404, 'Student not found');
+  if (student.internship || student.internshipStatus !== 'eligible' || student.attemptHistory?.length) {
+    throw new ApiError(409, 'This student already has an internship record and cannot be deleted');
+  }
+  await student.deleteOne();
+  res.json({ ok: true });
+}
