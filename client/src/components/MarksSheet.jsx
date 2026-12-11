@@ -179,7 +179,7 @@ export default function MarksSheet({ day, onSaved, setNotice }) {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-[220px] flex-1">
             <div className="flex justify-between text-sm">
-              <span className="text-slate-600"><b className="text-slate-900">{counts.done}</b> of {toMark} students fully marked</span>
+              <span className="text-slate-600"><b className="text-ink">{counts.done}</b> of {toMark} students fully marked</span>
               <span className="tabular-nums text-slate-500">{progress}%</span>
             </div>
             <div className="mt-1.5 h-2 rounded-full bg-slate-100">
@@ -255,7 +255,7 @@ export default function MarksSheet({ day, onSaved, setNotice }) {
                   <tr key={s._id} className={dirty ? 'bg-amber-50/70' : att === 'absent' ? 'bg-slate-50/60 text-slate-400' : ''}>
                     <td className="td text-slate-400">{idx + 1}</td>
                     <td className="td">
-                      <Link to={`/students/${s._id}`} className="font-medium text-slate-900 hover:text-violet-700">{s.name}</Link>
+                      <Link to={`/students/${s._id}`} className="font-medium text-ink hover:text-violet-700">{s.name}</Link>
                       <div className="max-w-[240px] truncate text-xs text-slate-500" title={s.college?.name}>
                         {s.course}{s.college?.name && ` · ${s.college.name}`}
                       </div>

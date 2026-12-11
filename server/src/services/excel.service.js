@@ -67,7 +67,7 @@ function row(s) {
 function styleSheet(ws, titleRows) {
   const headerRow = ws.getRow(titleRows + 1);
   headerRow.font = { bold: true, color: { argb: 'FFFFFFFF' } };
-  headerRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF6D28D9' } };
+  headerRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF171766' } };
   headerRow.alignment = { vertical: 'middle' };
   ws.views = [{ state: 'frozen', ySplit: titleRows + 1 }];
   ws.autoFilter = { from: { row: titleRows + 1, column: 1 }, to: { row: titleRows + 1, column: ws.columns.length } };

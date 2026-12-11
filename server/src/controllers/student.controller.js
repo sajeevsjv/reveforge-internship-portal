@@ -162,8 +162,10 @@ export async function updateStudent(req, res) {
 export async function deleteStudent(req, res) {
   const student = await Student.findById(req.params.id);
   if (!student) throw new ApiError(404, 'Student not found');
-  if (student.internship || student.internshipStatus !== 'eligible' || student.attemptHistory?.length) {
-    throw new ApiError(409, 'This student already has an internship record and cannot be deleted');
+  // Students with an internship record need an explicit ?force=true (the page asks for confirmation first).
+  const hasRecord = student.internship || student.internshipStatus !== 'eligible' || student.attemptHistory?.length;
+  if (hasRecord && req.query.force !== 'true') {
+    throw new ApiError(409, 'This student has an internship record. Confirm to delete it together with their attendance and marks.');
   }
   await student.deleteOne();
   res.json({ ok: true });

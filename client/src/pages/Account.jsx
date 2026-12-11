@@ -28,7 +28,7 @@ export default function Account() {
     <>
       <PageHeader title="My account" subtitle={`${user?.name} · ${user?.email} · ${user?.role}`} />
       <form className="card max-w-md p-6" onSubmit={submit}>
-        <h2 className="mb-4 font-semibold text-slate-900">Change password</h2>
+        <h2 className="mb-4 font-semibold text-ink">Change password</h2>
         {msg && <div className={`mb-4 rounded-lg px-3 py-2 text-sm ${msg.ok ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-700'}`}>{msg.text}</div>}
         {[
           ['currentPassword', 'Current password', 'current-password'],

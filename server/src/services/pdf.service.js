@@ -1,13 +1,33 @@
+import fs from 'node:fs';
 import PDFDocument from 'pdfkit';
 import { env } from '../config/env.js';
 import { ROUNDS, ROUND_LABELS, maxTotal } from '../utils/scoring.js';
 
-const BRAND = '#6d28d9';
-const BRAND_DARK = '#4c1d95';
-const BRAND_SOFT = '#ede9fe';
-const INK = '#0f172a';
-const MUTED = '#64748b';
-const LINE = '#e2e8f0';
+// Reveforge brand, taken from the logo.
+const BRAND = '#7846fb'; // mark purple
+const BRAND_DARK = '#5429c2';
+const BRAND_SOFT = '#f3efff';
+const INK = '#171766'; // wordmark navy
+const MUTED = '#6b7280';
+const LINE = '#e5e7eb';
+const LAVENDER = '#856ff6';
+const SKY = '#94acff';
+const PINK = '#f47aa2';
+
+// Logo files are optional: without them the header falls back to the organisation name.
+const readAsset = (name) => {
+  try {
+    return fs.readFileSync(new URL(`../../assets/${name}`, import.meta.url));
+  } catch {
+    return null;
+  }
+};
+const LOGO = readAsset('reveforge-logo.png');
+const MARK = readAsset('reveforge-mark.png');
+
+/** Brand gradient (purple → blue → pink) across a box. */
+const brandGradient = (doc, x, y, w) =>
+  doc.linearGradient(x, y, x + w, y).stop(0, BRAND).stop(0.45, LAVENDER).stop(0.75, SKY).stop(1, PINK);
 const TZ = process.env.ORG_TIMEZONE || 'Asia/Kolkata';
 
 // PDF standard fonts only cover Latin-1 / WinAnsi: swap symbols that would print as garbage.
@@ -29,9 +49,15 @@ function createDoc(res, filename, { landscape = false } = {}) {
     bufferPages: true,
     info: { Title: filename.replace(/\.pdf$/, ''), Author: env.org.name },
   });
-  res.setHeader('Content-Type', 'application/pdf');
-  res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-  doc.pipe(res);
+  // Build the whole PDF in memory and send it at the end. If anything throws while drawing,
+  // nothing has been sent yet, so the error handler can still reply with a clean error.
+  const chunks = [];
+  doc.on('data', (c) => chunks.push(c));
+  doc.on('end', () => {
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.end(Buffer.concat(chunks));
+  });
   return doc;
 }
 
@@ -40,16 +66,21 @@ const usableWidth = (doc) => doc.page.width - doc.page.margins.left - doc.page.m
 function banner(doc, title, subtitle) {
   const { width, margins: m } = doc.page;
   const w = width - m.left - m.right;
-  doc.rect(0, 0, width, 72).fill(BRAND);
-  doc.fillColor('#ffffff').font('Helvetica-Bold').fontSize(18).text(env.org.name.toUpperCase(), m.left, 20, { lineBreak: false });
-  doc.font('Helvetica').fontSize(9).fillColor('#ddd6fe').text('One Day Internship Program', m.left, 44, { lineBreak: false });
-  doc.font('Helvetica-Bold').fontSize(13).fillColor('#ffffff').text(safe(title), m.left, 20, { width: w, align: 'right', lineBreak: false });
-  if (subtitle) {
-    doc.font('Helvetica').fontSize(9).fillColor('#ddd6fe').text(safe(subtitle), m.left + w * 0.3, 42, { width: w * 0.7, align: 'right', height: 22, ellipsis: true });
+  const top = 26;
+  if (LOGO) {
+    doc.image(LOGO, m.left, top, { height: 34 });
+  } else {
+    doc.font('Helvetica-Bold').fontSize(20).fillColor(INK).text(env.org.name.toLowerCase(), m.left, top + 4, { lineBreak: false });
   }
+  doc.font('Helvetica-Bold').fontSize(15).fillColor(INK).text(safe(title), m.left + w * 0.35, top + 1, { width: w * 0.65, align: 'right', lineBreak: false });
+  doc.font('Helvetica').fontSize(8.5).fillColor(MUTED).text('ONE DAY INTERNSHIP PROGRAM', m.left + w * 0.35, top + 21, { width: w * 0.65, align: 'right', lineBreak: false, characterSpacing: 1 });
+  if (subtitle) {
+    doc.font('Helvetica').fontSize(9).fillColor(BRAND_DARK).text(safe(subtitle), m.left + w * 0.25, top + 33, { width: w * 0.75, align: 'right', height: 12, ellipsis: true });
+  }
+  doc.rect(m.left, top + 52, w, 2).fill(brandGradient(doc, m.left, 0, w));
   doc.fillColor(INK);
   doc.x = m.left;
-  doc.y = 92;
+  doc.y = top + 68;
 }
 
 function footers(doc) {
@@ -61,9 +92,14 @@ function footers(doc) {
     const bottom = m.bottom;
     m.bottom = 0; // allow writing inside the bottom margin without starting a new page
     const y = height - 32;
+    doc.rect(0, 0, width, 5).fill(brandGradient(doc, 0, 0, width)); // brand strip on every page
     doc.moveTo(m.left, y - 8).lineTo(width - m.right, y - 8).lineWidth(0.5).strokeColor(LINE).stroke();
+    doc.font('Helvetica-Bold').fontSize(7.5);
+    doc.fillColor(LAVENDER).text('LEARN. ', m.left, y, { continued: true, lineBreak: false, characterSpacing: 1.2 })
+      .fillColor(SKY).text('BUILD. ', { continued: true, characterSpacing: 1.2 })
+      .fillColor(PINK).text('LAUNCH.', { lineBreak: false, characterSpacing: 1.2 });
     doc.font('Helvetica').fontSize(7.5).fillColor(MUTED);
-    doc.text(`Generated ${stamp} · ${env.org.name} · ${env.org.venue}`, m.left, y, { lineBreak: false });
+    doc.text(`Generated ${stamp} · ${env.org.name}, ${env.org.venue}`, m.left, y, { width: width - m.left - m.right, align: 'center', lineBreak: false });
     doc.text(`Page ${i + 1} of ${range.count}`, m.left, y, { width: width - m.left - m.right, align: 'right', lineBreak: false });
     m.bottom = bottom;
   }
@@ -80,9 +116,11 @@ function sectionTitle(doc, text) {
   ensureSpace(doc, 40);
   doc.moveDown(0.6);
   const y = doc.y;
-  doc.font('Helvetica-Bold').fontSize(10).fillColor(BRAND_DARK).text(text.toUpperCase(), doc.page.margins.left, y, { characterSpacing: 0.6 });
-  doc.moveTo(doc.page.margins.left, doc.y + 2).lineTo(doc.page.margins.left + usableWidth(doc), doc.y + 2).lineWidth(0.8).strokeColor(BRAND_SOFT).stroke();
-  doc.y += 8;
+  const x = doc.page.margins.left;
+  doc.roundedRect(x, y, 3.5, 12, 1.5).fill(brandGradient(doc, x, y, 3.5));
+  doc.font('Helvetica-Bold').fontSize(10).fillColor(INK).text(text.toUpperCase(), x + 10, y + 1.5, { characterSpacing: 0.8 });
+  doc.moveTo(x, doc.y + 3).lineTo(x + usableWidth(doc), doc.y + 3).lineWidth(0.6).strokeColor(LINE).stroke();
+  doc.y += 9;
   doc.fillColor(INK);
 }
 
@@ -115,8 +153,8 @@ function table(doc, columns, rows, { fontSize = 8.5, pad = 5 } = {}) {
 
   const drawHeader = () => {
     const y = doc.y;
-    doc.rect(m.left, y, usable, rowH).fill(BRAND_SOFT);
-    doc.font('Helvetica-Bold').fontSize(fontSize - 0.5).fillColor(BRAND_DARK);
+    doc.roundedRect(m.left, y, usable, rowH, 3).fill(INK);
+    doc.font('Helvetica-Bold').fontSize(fontSize - 0.5).fillColor('#ffffff');
     let x = m.left;
     for (const c of cols) {
       doc.text(safe(c.header), x + 4, y + pad, { width: c.w - 8, align: c.align || 'left', height: fontSize + 2, ellipsis: true });
@@ -144,7 +182,7 @@ function table(doc, columns, rows, { fontSize = 8.5, pad = 5 } = {}) {
       drawHeader();
     }
     const y = doc.y;
-    if (i % 2) doc.rect(m.left, y, usable, h).fill('#f8fafc');
+    if (i % 2) doc.rect(m.left, y, usable, h).fill('#faf8ff');
     let x = m.left;
     cols.forEach((c, k) => {
       doc.font(c.bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(fontSize).fillColor(c.color?.(row) || INK);
@@ -169,9 +207,10 @@ function statBoxes(doc, stats) {
   const y = doc.y;
   stats.forEach(([label, value], i) => {
     const x = m.left + i * (w + gap);
-    doc.roundedRect(x, y, w, 44, 6).lineWidth(0.8).strokeColor(LINE).stroke();
-    doc.font('Helvetica').fontSize(7.5).fillColor(MUTED).text(label.toUpperCase(), x + 8, y + 8, { width: w - 16, height: 10, ellipsis: true });
-    doc.font('Helvetica-Bold').fontSize(14).fillColor(INK).text(safe(value), x + 8, y + 21, { width: w - 16, lineBreak: false });
+    doc.roundedRect(x, y, w, 44, 6).fill(BRAND_SOFT);
+    doc.rect(x, y + 8, 2, 28).fill(i % 3 === 0 ? BRAND : i % 3 === 1 ? SKY : PINK);
+    doc.font('Helvetica').fontSize(7).fillColor(MUTED).text(label.toUpperCase(), x + 10, y + 8, { width: w - 16, height: 10, ellipsis: true, characterSpacing: 0.3 });
+    doc.font('Helvetica-Bold').fontSize(14).fillColor(INK).text(safe(value), x + 10, y + 21, { width: w - 16, lineBreak: false });
   });
   doc.y = y + 54;
   doc.x = m.left;
@@ -191,6 +230,10 @@ export function scorecardPdf(res, student) {
   banner(doc, 'Assessment Scorecard', day?.title || '');
   const m = doc.page.margins;
 
+  if (MARK) {
+    // Faint brand mark in the background of the scorecard.
+    doc.save().opacity(0.05).image(MARK, doc.page.width - 330, doc.page.height - 420, { width: 360 }).restore();
+  }
   doc.font('Helvetica-Bold').fontSize(20).fillColor(INK).text(safe(student.name), m.left, doc.y);
   doc.font('Helvetica').fontSize(10).fillColor(MUTED)
     .text([student.course, student.department, student.college?.name].filter(Boolean).join('  ·  '), { width: usableWidth(doc) });
@@ -231,7 +274,7 @@ export function scorecardPdf(res, student) {
       const ratio = marks == null ? 0 : Math.max(0, Math.min(1, marks / max));
       doc.font('Helvetica').fontSize(10).fillColor(INK).text(ROUND_LABELS[r], m.left, y + 1, { width: labelW, lineBreak: false });
       doc.roundedRect(m.left + labelW, y + 2, barW, 10, 5).fill('#f1f5f9');
-      if (ratio > 0) doc.roundedRect(m.left + labelW, y + 2, Math.max(10, barW * ratio), 10, 5).fill(BRAND);
+      if (ratio > 0) doc.roundedRect(m.left + labelW, y + 2, Math.max(10, barW * ratio), 10, 5).fill(brandGradient(doc, m.left + labelW, 0, barW));
       doc.font('Helvetica-Bold').fontSize(10).fillColor(INK)
         .text(marks == null ? 'Not marked' : `${marks} / ${max}`, m.left + labelW + barW + 10, y + 1, { width: 60, align: 'right', lineBreak: false });
       doc.font('Helvetica').fontSize(9).fillColor(MUTED)
@@ -241,13 +284,13 @@ export function scorecardPdf(res, student) {
 
     ensureSpace(doc, 60);
     const y = doc.y + 6;
-    doc.roundedRect(m.left, y, usableWidth(doc), 46, 8).fill(BRAND_SOFT);
-    doc.font('Helvetica').fontSize(9).fillColor(BRAND_DARK).text('TOTAL SCORE', m.left + 14, y + 10, { lineBreak: false });
-    doc.font('Helvetica-Bold').fontSize(18).fillColor(BRAND_DARK)
-      .text(`${i.total ?? '-'} / ${maxTotal(day)}`, m.left + 14, y + 22, { lineBreak: false });
-    doc.font('Helvetica-Bold').fontSize(22).fillColor(BRAND)
-      .text(i.percentage != null ? `${i.percentage}%` : 'Incomplete', m.left, y + 13, { width: usableWidth(doc) - 14, align: 'right', lineBreak: false });
-    doc.y = y + 56;
+    doc.roundedRect(m.left, y, usableWidth(doc), 50, 10).fill(brandGradient(doc, m.left, 0, usableWidth(doc)));
+    doc.font('Helvetica-Bold').fontSize(8.5).fillColor('#ffffff').text('TOTAL SCORE', m.left + 16, y + 11, { lineBreak: false, characterSpacing: 1 });
+    doc.font('Helvetica-Bold').fontSize(18).fillColor('#ffffff')
+      .text(`${i.total ?? '-'} / ${maxTotal(day)}`, m.left + 16, y + 24, { lineBreak: false });
+    doc.font('Helvetica-Bold').fontSize(24).fillColor('#ffffff')
+      .text(i.percentage != null ? `${i.percentage}%` : 'Incomplete', m.left, y + 14, { width: usableWidth(doc) - 16, align: 'right', lineBreak: false });
+    doc.y = y + 60;
 
     if (i.overallRemarks) {
       sectionTitle(doc, 'Remarks');

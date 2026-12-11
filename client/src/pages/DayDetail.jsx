@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, downloadFile, errorMessage } from '../api/client';
+import { api, errorMessage } from '../api/client';
+import { slug, useDownload } from '../components/DownloadDialog';
 import Spinner from '../components/Spinner';
 import Pagination from '../components/Pagination';
 import StatusBadge from '../components/StatusBadge';
 import DayForm from '../components/DayForm';
 import DayStatusBadge from '../components/DayStatusBadge';
-import StudentFilters from '../components/StudentFilters';
+import StudentFilters, { SearchBox } from '../components/StudentFilters';
 import AssignFromFile from '../components/AssignFromFile';
 import MarksSheet from '../components/MarksSheet';
 import { useAuth } from '../context/AuthContext';
@@ -129,7 +130,7 @@ function ParticipantsTab({ day, isAdmin, onChanged, setNotice, onOpenMarks }) {
         </div>
       )}
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[960px]">
+        <table className="w-full min-w-[720px]">
           <thead className="bg-slate-50">
             <tr>
               {canMarkAttendance && (
@@ -139,7 +140,7 @@ function ParticipantsTab({ day, isAdmin, onChanged, setNotice, onOpenMarks }) {
               )}
               <th className="th">Student</th>
               <th className="th">College / Course</th>
-              <th className="th">Interested in</th>
+              <th className="th hidden lg:table-cell">Interested in</th>
               <th className="th">Attendance</th>
               <th className="th">Marks</th>
               {showActions && <th className="th" />}
@@ -155,14 +156,14 @@ function ParticipantsTab({ day, isAdmin, onChanged, setNotice, onOpenMarks }) {
                       <td className="td"><input type="checkbox" checked={selected.has(s._id)} onChange={() => toggle(s._id)} /></td>
                     )}
                     <td className="td">
-                      <Link to={`/students/${s._id}`} className="font-medium text-slate-900 hover:text-violet-700">{s.name}</Link>
+                      <Link to={`/students/${s._id}`} className="font-medium text-ink hover:text-violet-700">{s.name}</Link>
                       <div className="text-xs tabular-nums text-slate-500">{s.phone}</div>
                     </td>
                     <td className="td">
                       <div className="max-w-[220px] truncate" title={s.college?.name}>{s.college?.name}</div>
                       <div className="text-xs text-slate-500">{s.course}{s.year && ` · ${ordinalYear(s.year)}`}</div>
                     </td>
-                    <td className="td">{s.interestedIn || '—'}</td>
+                    <td className="td hidden lg:table-cell">{s.interestedIn || '—'}</td>
                     <td className="td">
                       {canMarkAttendance ? (
                         <AttendanceButtons value={i.attendance} disabled={busy} onChange={(a) => setAttendance([s._id], a)} />
@@ -194,12 +195,12 @@ function ParticipantsTab({ day, isAdmin, onChanged, setNotice, onOpenMarks }) {
                         {!attendanceMarked &&
                           (confirmRemove === s._id ? (
                             <span className="whitespace-nowrap text-xs">
-                              <button className="font-medium text-red-600 hover:underline" disabled={busy} onClick={() => remove(s._id)}>Confirm</button>
+                              <button className="link-danger" disabled={busy} onClick={() => remove(s._id)}>Yes, remove</button>
                               {' · '}
                               <button className="text-slate-500 hover:underline" onClick={() => setConfirmRemove(null)}>Cancel</button>
                             </span>
                           ) : (
-                            <button className="text-xs text-slate-500 hover:text-red-600" onClick={() => setConfirmRemove(s._id)}>Remove</button>
+                            <button className="link-danger" onClick={() => setConfirmRemove(s._id)}>Remove</button>
                           ))}
                       </td>
                     )}
@@ -296,12 +297,13 @@ function AddStudentsTab({ day, seatsLeft, onAdded, setNotice }) {
   return (
     <>
       <div className="card mb-4 p-4">
-        <input className="input mb-3" placeholder="Search by name, phone, place…" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <SearchBox className="mb-3" value={search} onChange={setSearch} placeholder="Search name, phone, place…" />
         <StudentFilters
           options={options}
           values={values}
           statuses={ASSIGNABLE}
-          keys={['college', 'course', 'department', 'year', 'yearOfPassing', 'interestedIn', 'place', 'status']}
+          primary={['college', 'course', 'interestedIn']}
+          more={['department', 'year', 'yearOfPassing', 'place', 'status']}
           onChange={(k, v) => { setValues({ ...values, [k]: v }); setPage(1); }}
         />
         <div className="mt-4 flex flex-wrap items-end gap-3 rounded-lg bg-violet-50 p-3">
@@ -346,7 +348,7 @@ function AddStudentsTab({ day, seatsLeft, onAdded, setNotice }) {
                   <tr key={s._id} className={`cursor-pointer ${selected.has(s._id) ? 'bg-violet-50' : 'hover:bg-slate-50'}`} onClick={() => toggle(s)}>
                     <td className="td"><input type="checkbox" checked={selected.has(s._id)} onChange={() => toggle(s)} onClick={(e) => e.stopPropagation()} /></td>
                     <td className="td">
-                      <div className="font-medium text-slate-900">{s.name}</div>
+                      <div className="font-medium text-ink">{s.name}</div>
                       <div className="text-xs tabular-nums text-slate-500">{s.phone}</div>
                     </td>
                     <td className="td max-w-[200px] truncate" title={s.college?.name}>{s.college?.name}</td>
@@ -378,6 +380,7 @@ export default function DayDetail() {
   const { isAdmin } = useAuth();
   const navigate = useNavigate();
   const qc = useQueryClient();
+  const download = useDownload();
   const [tab, setTab] = useState(isAdmin ? 'participants' : 'marks');
   const [marksOpened, setMarksOpened] = useState(!isAdmin);
   const openTab = (key) => {
@@ -448,7 +451,7 @@ export default function DayDetail() {
       <div className="mb-6 mt-3 flex flex-wrap items-start justify-between gap-4">
         <div>
           <div className="flex items-center gap-3">
-            <h1 className="text-2xl font-semibold text-slate-900">{day.title}</h1>
+            <h1 className="text-2xl font-semibold text-ink">{day.title}</h1>
             <DayStatusBadge status={day.status} />
           </div>
           <p className="mt-1 text-sm text-slate-500">
@@ -460,9 +463,37 @@ export default function DayDetail() {
           {day.notes && <p className="mt-1 text-sm text-slate-600">📝 {day.notes}</p>}
         </div>
         <div className="flex flex-wrap gap-2">
-          <button className="btn-primary" onClick={() => downloadFile(`/reports/day/${id}/result-sheet.pdf`, 'result-sheet.pdf')}>Result sheet (PDF)</button>
-          <button className="btn-secondary" onClick={() => downloadFile(`/reports/day/${id}/result-sheet.xlsx`, 'result-sheet.xlsx')}>Excel</button>
-          <button className="btn-secondary" onClick={() => downloadFile(`/days/${id}/participants.csv`, `internship-${dateStr}.csv`)}>Contact list (CSV)</button>
+          <button className="btn-primary" onClick={() => download({
+            url: `/reports/day/${id}/result-sheet.pdf`,
+            fileName: `result-sheet-${slug(day.title)}.pdf`,
+            title: 'Download result sheet (PDF)?',
+            details: [
+              `${day.title} · ${formatDayLong(day.date)}`,
+              `Marks for all three rounds, total and score for ${c.present} present student${c.present === 1 ? '' : 's'}`,
+              c.absent + c.pending > 0 ? `List of ${c.absent + c.pending} student(s) who did not attend` : null,
+            ],
+            note: c.present && c.scored < c.present ? `${c.present - c.scored} present student(s) don't have all three marks yet.` : null,
+          })}>Result sheet (PDF)</button>
+          <button className="btn-secondary" onClick={() => download({
+            url: `/reports/day/${id}/result-sheet.xlsx`,
+            fileName: `result-sheet-${slug(day.title)}.xlsx`,
+            title: 'Download result sheet (XLSX)?',
+            details: [
+              `${day.title} · ${c.total} student${c.total === 1 ? '' : 's'}`,
+              'Student details, attendance, marks for each round, total and score',
+              'Opens in Excel or Google Sheets, ready to sort and filter',
+            ],
+          })}>Result sheet (XLSX)</button>
+          <button className="btn-secondary" onClick={() => download({
+            url: `/days/${id}/participants.csv`,
+            fileName: `internship-${dateStr}-participants.csv`,
+            title: 'Download contact list (CSV)?',
+            details: [
+              `${c.total} student${c.total === 1 ? '' : 's'} assigned to ${day.title}`,
+              'Name, phone, email, college, course and attendance',
+            ],
+            note: "Contains students' phone numbers and emails: share it only with staff who need it.",
+          })}>Contact list (CSV)</button>
           {isAdmin && !editing && (
             <>
               {!locked && <button className="btn-secondary" onClick={() => setEditing(true)}>Edit</button>}
@@ -472,7 +503,7 @@ export default function DayDetail() {
               )}
               {locked && <button className="btn-secondary" onClick={() => changeStatus('ongoing')}>Reopen</button>}
               {canDelete && !confirmDelete && (
-                <button className="btn-secondary text-red-600" onClick={() => setConfirmDelete(true)}>Delete internship</button>
+                <button className="btn-danger-soft" onClick={() => setConfirmDelete(true)}>Delete internship</button>
               )}
             </>
           )}
@@ -512,9 +543,9 @@ export default function DayDetail() {
 
       {editing && <DayForm initial={day} marksLocked={day.marksEntered} onSubmit={save} onCancel={() => setEditing(false)} />}
 
-      <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-6">
+      <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
         {[
-          ['Seats filled', `${c.total} / ${day.capacity}`, 'text-slate-900'],
+          ['Seats filled', `${c.total} / ${day.capacity}`, 'text-ink'],
           ['Present', c.present, 'text-emerald-700'],
           ['Absent', c.absent, 'text-amber-700'],
           ['Not marked', c.pending, 'text-slate-500'],
@@ -528,7 +559,7 @@ export default function DayDetail() {
         ))}
       </div>
 
-      <div className="mb-4 flex gap-1 border-b border-slate-200">
+      <div className="mb-4 flex gap-1 overflow-x-auto shadow-[inset_0_-1px_0_#e2e8f0] [scrollbar-width:none]">
         {[
           ['participants', `Participants (${c.total})`],
           ['marks', `Enter marks (${c.scored} / ${c.total - c.absent})`],
@@ -542,7 +573,7 @@ export default function DayDetail() {
           <button
             key={key}
             onClick={() => openTab(key)}
-            className={`-mb-px border-b-2 px-4 py-2 text-sm font-medium ${tab === key ? 'border-violet-700 text-violet-700' : 'border-transparent text-slate-500 hover:text-slate-800'}`}
+            className={`shrink-0 whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-medium transition ${tab === key ? 'border-violet-700 text-violet-700' : 'border-transparent text-slate-500 hover:text-slate-800'}`}
           >
             {label}
           </button>

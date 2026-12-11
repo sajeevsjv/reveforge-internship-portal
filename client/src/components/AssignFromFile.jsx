@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
-import { api, downloadFile, errorMessage } from '../api/client';
+import { api, errorMessage } from '../api/client';
+import { useDownload } from './DownloadDialog';
 
 const TONES = {
   assign: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
@@ -29,6 +30,7 @@ const upload = (url, file, extra = {}) => {
 
 /** "Assign from Excel / CSV" tab on an internship day. */
 export default function AssignFromFile({ day, onAssigned, setNotice }) {
+  const download = useDownload();
   const inputRef = useRef(null);
   const [file, setFile] = useState(null);
   const [preview, setPreview] = useState(null);
@@ -108,7 +110,12 @@ export default function AssignFromFile({ day, onAssigned, setNotice }) {
           </button>
           {file && <button className="btn-secondary" onClick={reset}>Clear</button>}
           {!file && (
-            <button className="btn-secondary" onClick={() => downloadFile('/import/template', 'students-template.csv')}>Download template</button>
+            <button className="btn-secondary" onClick={() => download({
+              url: '/import/template',
+              fileName: 'students-template.csv',
+              title: 'Download the student file template?',
+              details: ['Empty CSV with the correct column headings', 'Fill it in Excel or Google Sheets, then upload it here'],
+            })}>Download template</button>
           )}
         </div>
         <input ref={inputRef} type="file" accept=".csv,.xlsx" hidden onChange={(e) => choose(e.target.files[0])} />

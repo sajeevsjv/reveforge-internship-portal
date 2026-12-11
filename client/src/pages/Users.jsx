@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, errorMessage } from '../api/client';
 import PageHeader from '../components/PageHeader';
 import Spinner from '../components/Spinner';
+import ConfirmDialog from '../components/ConfirmDialog';
 import { useAuth } from '../context/AuthContext';
 
 const EMPTY = { name: '', email: '', password: '', role: 'evaluator' };
@@ -14,6 +15,7 @@ export default function Users() {
   const [resetFor, setResetFor] = useState(null);
   const [newPassword, setNewPassword] = useState('');
   const [message, setMessage] = useState(null);
+  const [deactivating, setDeactivating] = useState(null);
 
   const { data, isLoading } = useQuery({ queryKey: ['users'], queryFn: () => api.get('/users').then((r) => r.data.items) });
   const done = (text) => {
@@ -31,9 +33,10 @@ export default function Users() {
     mutationFn: ({ id, ...body }) => api.patch(`/users/${id}`, body),
     onSuccess: (_r, vars) => {
       if (vars.password) { setResetFor(null); setNewPassword(''); }
-      done(vars.password ? 'Password changed.' : 'User updated.');
+      if (vars.active === false) setDeactivating(null);
+      done(vars.password ? 'Password changed.' : vars.active === false ? 'User deactivated.' : 'User updated.');
     },
-    onError: fail,
+    onError: (e) => { setDeactivating(null); fail(e); },
   });
 
   return (
@@ -112,7 +115,7 @@ export default function Users() {
                         <span className="space-x-3 text-xs">
                           {!self && <button className="text-violet-700 hover:underline" onClick={() => { setResetFor(u._id); setNewPassword(''); }}>Reset password</button>}
                           {!self && (
-                            <button className="text-slate-500 hover:underline" onClick={() => update.mutate({ id: u._id, active: !u.active })}>
+                            <button className={u.active ? 'font-medium text-red-600 hover:underline' : 'font-medium text-emerald-700 hover:underline'} onClick={() => (u.active ? setDeactivating(u) : update.mutate({ id: u._id, active: true }))}>
                               {u.active ? 'Deactivate' : 'Activate'}
                             </button>
                           )}
@@ -126,6 +129,18 @@ export default function Users() {
           </table>
         )}
       </div>
+      <ConfirmDialog
+        open={Boolean(deactivating)}
+        danger
+        busy={update.isPending}
+        title={`Deactivate ${deactivating?.name ?? ''}?`}
+        confirmLabel="Deactivate"
+        onConfirm={() => update.mutate({ id: deactivating._id, active: false })}
+        onCancel={() => setDeactivating(null)}
+      >
+        <p>{deactivating?.name} ({deactivating?.email}) will lose access right away and won't be able to sign in until you activate the account again.</p>
+        <p className="mt-2">Their past attendance and marks stay as they are.</p>
+      </ConfirmDialog>
     </>
   );
 }

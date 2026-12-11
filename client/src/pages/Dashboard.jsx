@@ -6,7 +6,7 @@ import Spinner from '../components/Spinner';
 import { formatDay, formatDayLong, ordinalYear } from '../utils/format';
 
 const CARDS = [
-  { key: 'total', label: 'Total students', color: 'text-slate-900' },
+  { key: 'total', label: 'Total students', color: 'text-ink' },
   { key: 'eligible', label: 'Eligible (not yet called)', color: 'text-emerald-700' },
   { key: 'assigned', label: 'Assigned to a day', color: 'text-blue-700' },
   { key: 'completed', label: 'Internship completed', color: 'text-violet-700' },
@@ -30,7 +30,7 @@ function BarList({ title, rows, labelFn = (r) => r._id || 'Not specified', linkP
               ) : (
                 <span className="text-slate-700">{labelFn(r)}</span>
               )}
-              <span className="font-medium tabular-nums text-slate-900">{r.count}</span>
+              <span className="font-medium tabular-nums text-ink">{r.count}</span>
             </div>
             <div className="h-1.5 rounded-full bg-slate-100">
               <div className="h-1.5 rounded-full bg-violet-500" style={{ width: `${(r.count / max) * 100}%` }} />
@@ -120,7 +120,7 @@ function DayCard({ label, day, current = false }) {
       <div className="card flex items-center justify-between p-5">
         <div>
           <div className="text-xs font-medium text-slate-500">{label}</div>
-          <div className="mt-1 font-semibold text-slate-900">Not scheduled yet</div>
+          <div className="mt-1 font-semibold text-ink">Not scheduled yet</div>
         </div>
         <Link className="btn-secondary" to="/days">Schedule a day</Link>
       </div>
@@ -129,13 +129,13 @@ function DayCard({ label, day, current = false }) {
   const c = day.counts;
   const stats = current
     ? [
-        ['Assigned', c.total, 'text-slate-900'],
+        ['Assigned', c.total, 'text-ink'],
         ['Present', c.present, 'text-emerald-700'],
         ['Absent', c.absent, 'text-amber-700'],
         ['Not marked', c.pending, 'text-slate-500'],
         ['Marks done', `${c.scored} / ${c.present}`, 'text-violet-700'],
       ]
-    : [['Students assigned', `${c.total} / ${day.capacity}`, 'text-slate-900']];
+    : [['Students assigned', `${c.total} / ${day.capacity}`, 'text-ink']];
   return (
     <div className={`card p-5 ${current ? 'border-violet-300 ring-1 ring-violet-200' : ''}`}>
       <div className="flex items-start justify-between gap-4">
@@ -145,7 +145,7 @@ function DayCard({ label, day, current = false }) {
             {label}
             {current && <span className="rounded-full bg-violet-50 px-2 py-0.5 capitalize text-violet-700">{day.status}</span>}
           </div>
-          <div className="mt-1 font-semibold text-slate-900">{day.title} · {formatDayLong(day.date)}</div>
+          <div className="mt-1 font-semibold text-ink">{day.title} · {formatDayLong(day.date)}</div>
         </div>
         <Link className={current ? 'btn-primary' : 'btn-secondary'} to={`/days/${day._id}`}>Open day</Link>
       </div>
@@ -172,9 +172,13 @@ export default function Dashboard() {
   return (
     <>
       <PageHeader title="Dashboard" subtitle={`One-day internship program · ${data.org.venue}`} />
-      <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-5">
-        {CARDS.map((c) => (
-          <div key={c.key} className="card p-5">
+      <div className={`mb-6 grid gap-4 ${data.currentDay ? 'lg:grid-cols-2' : ''}`}>
+        {data.currentDay && <DayCard label="Today's internship" day={data.currentDay} current />}
+        <DayCard label="Next internship" day={data.nextDay} />
+      </div>
+      <div className="mb-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-5">
+        {CARDS.map((c, idx) => (
+          <div key={c.key} className={`card p-4 sm:p-5 ${idx === 0 ? 'col-span-2 lg:col-span-1' : ''}`}>
             <div className="text-xs font-medium text-slate-500">{c.label}</div>
             <div className={`mt-2 text-3xl font-semibold tabular-nums ${c.color}`}>{values[c.key]}</div>
           </div>
@@ -183,10 +187,6 @@ export default function Dashboard() {
 
       <InternshipsSection data={data.internships} onOpen={(id) => navigate(`/days/${id}`)} />
 
-      <div className={`mb-6 grid gap-4 ${data.currentDay ? 'lg:grid-cols-2' : ''}`}>
-        {data.currentDay && <DayCard label="Today's internship" day={data.currentDay} current />}
-        <DayCard label="Next internship" day={data.nextDay} />
-      </div>
 
       <div className="grid gap-6 lg:grid-cols-3">
         <BarList title="Eligible students by interest" rows={data.eligibleByInterest} linkParam="interestedIn" />

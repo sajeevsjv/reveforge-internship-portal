@@ -1,19 +1,57 @@
 @import "tailwindcss";
 
+/*
+ * Reveforge brand (from the logo):
+ *   ink   #171766  wordmark navy, used for headings and strong text
+ *   brand #7846fb  mark purple; the whole `violet-*` scale is remapped to it,
+ *                  so every existing violet class follows the brand
+ *   accents from "LEARN. BUILD. LAUNCH.": lavender #856ff6, blue #94acff, pink #f47aa2
+ */
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+
+  --color-ink: #171766;
+  --color-brand-lavender: #856ff6;
+  --color-brand-blue: #94acff;
+  --color-brand-pink: #f47aa2;
+
+  --color-violet-50: #f5f2ff;
+  --color-violet-100: #ece6ff;
+  --color-violet-200: #dbd0ff;
+  --color-violet-300: #c0aeff;
+  --color-violet-400: #a184fd;
+  --color-violet-500: #8a62fc;
+  --color-violet-600: #7846fb;
+  --color-violet-700: #6634e8;
+  --color-violet-800: #5429c2;
+  --color-violet-900: #44249a;
+  --color-violet-950: #26145f;
+}
+
+@layer base {
+  html { -webkit-tap-highlight-color: transparent; }
+  body { @apply bg-slate-50 text-slate-700 antialiased; }
+  h1, h2, h3 { @apply text-ink; }
+  ::selection { @apply bg-violet-200 text-ink; }
 }
 
 @layer components {
-  .btn-primary, .btn-secondary, .btn-danger {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50;
+  .btn-primary, .btn-secondary, .btn-danger, .btn-danger-soft {
+    @apply inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg px-4 py-2 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50;
   }
-  .btn-primary { @apply bg-violet-700 text-white hover:bg-violet-800; }
-  .btn-secondary { @apply border border-slate-300 bg-white text-slate-700 hover:bg-slate-50; }
-  .btn-danger { @apply bg-red-600 text-white hover:bg-red-700; }
-  .input { @apply w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-100; }
+  .btn-primary { @apply bg-violet-600 text-white shadow-sm shadow-violet-600/20 hover:bg-violet-700 focus-visible:ring-violet-400; }
+  .btn-secondary { @apply border border-slate-300 bg-white text-slate-700 hover:border-slate-400 hover:bg-slate-50 focus-visible:ring-violet-300; }
+  /* Destructive actions are always red: soft for the first click, solid to confirm. */
+  .btn-danger { @apply bg-red-600 text-white shadow-sm shadow-red-600/20 hover:bg-red-700 focus-visible:ring-red-400; }
+  .btn-danger-soft { @apply border border-red-200 bg-red-50 text-red-700 hover:border-red-300 hover:bg-red-100 focus-visible:ring-red-300; }
+  .link-danger { @apply text-xs font-medium text-red-600 hover:text-red-700 hover:underline; }
+
+  .input { @apply w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-violet-500 focus:ring-2 focus:ring-violet-100 disabled:bg-slate-50 disabled:text-slate-400; }
   .label { @apply mb-1 block text-xs font-medium text-slate-600; }
-  .card { @apply rounded-xl border border-slate-200 bg-white shadow-sm; }
+  .card { @apply rounded-xl border border-slate-200/80 bg-white shadow-sm; }
   .th { @apply px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500; }
   .td { @apply px-3 py-2.5 text-sm text-slate-700; }
+
+  .bg-brand-gradient { background-image: linear-gradient(135deg, #7846fb 0%, #856ff6 45%, #f47aa2 100%); }
+  .text-brand-gradient { @apply bg-clip-text text-transparent; background-image: linear-gradient(90deg, #7846fb, #94acff 50%, #f47aa2); }
 }

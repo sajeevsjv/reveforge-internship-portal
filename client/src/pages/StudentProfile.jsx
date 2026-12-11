@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, downloadFile, errorMessage } from '../api/client';
+import { api, errorMessage } from '../api/client';
+import { slug, useDownload } from '../components/DownloadDialog';
+import ConfirmDialog from '../components/ConfirmDialog';
 import StatusBadge from '../components/StatusBadge';
 import Spinner from '../components/Spinner';
 import { useAuth } from '../context/AuthContext';
@@ -24,7 +26,7 @@ function Detail({ label, value }) {
   return (
     <div>
       <dt className="text-xs font-medium text-slate-500">{label}</dt>
-      <dd className="mt-0.5 text-sm text-slate-900">{value || '—'}</dd>
+      <dd className="mt-0.5 text-sm text-ink">{value || '—'}</dd>
     </div>
   );
 }
@@ -47,7 +49,7 @@ function EditForm({ student, colleges, onDone }) {
 
   return (
     <form className="card p-6" onSubmit={(e) => { e.preventDefault(); save.mutate(form); }}>
-      <h2 className="mb-4 font-semibold text-slate-900">Edit student</h2>
+      <h2 className="mb-4 font-semibold text-ink">Edit student</h2>
       {save.isError && <div className="mb-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{errorMessage(save.error)}</div>}
       <div className="grid gap-4 md:grid-cols-3">
         {FIELDS.map((f) => (
@@ -75,6 +77,7 @@ function EditForm({ student, colleges, onDone }) {
 export default function StudentProfile() {
   const { id } = useParams();
   const { isAdmin } = useAuth();
+  const download = useDownload();
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [editing, setEditing] = useState(false);
@@ -83,11 +86,12 @@ export default function StudentProfile() {
   const { data: s, isLoading, error } = useQuery({ queryKey: ['student', id], queryFn: () => api.get(`/students/${id}`).then((r) => r.data) });
   const { data: filters } = useQuery({ queryKey: ['student-filters'], queryFn: () => api.get('/students/filters').then((r) => r.data), enabled: editing });
 
+  const [understood, setUnderstood] = useState(false);
   const del = useMutation({
-    mutationFn: () => api.delete(`/students/${id}`),
+    mutationFn: () => api.delete(`/students/${id}${s?.internship || s?.attemptHistory?.length || s?.internshipStatus !== 'eligible' ? '?force=true' : ''}`),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['students'] });
-      navigate('/students');
+      ['students', 'student-filters', 'dashboard', 'colleges', 'report', 'days', 'day', 'participants', 'candidates'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+      navigate('/students', { replace: true });
     },
   });
 
@@ -107,7 +111,7 @@ export default function StudentProfile() {
             {s.name[0]}
           </div>
           <div>
-            <h1 className="text-2xl font-semibold text-slate-900">{s.name}</h1>
+            <h1 className="text-2xl font-semibold text-ink">{s.name}</h1>
             <div className="mt-1 flex items-center gap-2 text-sm text-slate-500">
               {s.course}{s.department && ` · ${s.department}`} · <StatusBadge status={s.internshipStatus} />
             </div>
@@ -116,7 +120,16 @@ export default function StudentProfile() {
         {!editing && (
           <div className="flex flex-wrap gap-2">
             {hasMarks ? (
-              <button className="btn-primary" onClick={() => downloadFile(`/reports/student/${s._id}/scorecard.pdf`, 'scorecard.pdf')}>
+              <button className="btn-primary" onClick={() => download({
+                url: `/reports/student/${s._id}/scorecard.pdf`,
+                fileName: `scorecard-${slug(s.name)}.pdf`,
+                title: `Download ${s.name}'s scorecard?`,
+                details: [
+                  `${i.day?.title || 'Internship'} · ${s.college?.name || ''}`,
+                  'Student details, marks for each round, total score and remarks',
+                  i.percentage != null ? `Overall score: ${i.percentage}%` : 'Some rounds are not marked yet, so there is no overall score',
+                ],
+              })}>
                 Download scorecard (PDF)
               </button>
             ) : attended ? (
@@ -127,27 +140,19 @@ export default function StudentProfile() {
             {isAdmin && (
               <>
                 <button className="btn-secondary" onClick={() => setEditing(true)}>Edit</button>
-                {!i && (confirmDelete ? (
-                  <>
-                    <button className="btn-danger" disabled={del.isPending} onClick={() => del.mutate()}>Confirm delete</button>
-                    <button className="btn-secondary" onClick={() => setConfirmDelete(false)}>Cancel</button>
-                  </>
-                ) : (
-                  <button className="btn-secondary text-red-600" onClick={() => setConfirmDelete(true)}>Delete</button>
-                ))}
+                <button className="btn-danger-soft" onClick={() => { setUnderstood(false); del.reset(); setConfirmDelete(true); }}>Delete</button>
               </>
             )}
           </div>
         )}
       </div>
-      {del.isError && <div className="mb-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{errorMessage(del.error)}</div>}
 
       {editing ? (
         <EditForm student={s} colleges={filters?.colleges} onDone={() => setEditing(false)} />
       ) : (
         <div className="grid gap-6 lg:grid-cols-3">
           <div className="card p-6 lg:col-span-2">
-            <h2 className="mb-4 font-semibold text-slate-900">Student details</h2>
+            <h2 className="mb-4 font-semibold text-ink">Student details</h2>
             <dl className="grid grid-cols-2 gap-x-6 gap-y-4 md:grid-cols-3">
               <Detail label="Phone" value={s.phone} />
               <Detail label="Email" value={s.email} />
@@ -164,7 +169,7 @@ export default function StudentProfile() {
           </div>
 
           <div className="card p-6">
-            <h2 className="mb-4 font-semibold text-slate-900">Internship</h2>
+            <h2 className="mb-4 font-semibold text-ink">Internship</h2>
             {!i ? (
               <p className="text-sm text-slate-500">
                 Not called yet. This student is <b className="text-emerald-700">eligible</b> for the one-day internship.
@@ -215,6 +220,32 @@ export default function StudentProfile() {
           </div>
         </div>
       )}
+      <ConfirmDialog
+        open={confirmDelete}
+        danger
+        busy={del.isPending}
+        title={`Delete ${s.name}?`}
+        confirmLabel="Delete student"
+        confirmDisabled={Boolean(i || s.attemptHistory?.length || s.internshipStatus !== 'eligible') && !understood}
+        onConfirm={() => del.mutate()}
+        onCancel={() => setConfirmDelete(false)}
+      >
+        <p>{s.name} ({s.phone}) will be removed from the portal.</p>
+        {Boolean(i || s.attemptHistory?.length || s.internshipStatus !== 'eligible') && (
+          <div className="mt-3 rounded-lg border border-red-200 bg-red-50 p-3 text-red-800">
+            <p className="font-medium">This student has an internship record.</p>
+            <p className="mt-1 text-xs">
+              {i?.day?.title ? `${i.day.title}: ` : ''}their attendance{i?.total != null ? ` and marks (${i.total}${i.percentage != null ? `, ${i.percentage}%` : ''})` : ''} will be deleted too, and will no longer appear in result sheets and reports.
+            </p>
+            <label className="mt-3 flex items-start gap-2 text-xs font-medium">
+              <input type="checkbox" className="mt-0.5" checked={understood} onChange={(e) => setUnderstood(e.target.checked)} />
+              I understand this student's internship record will be permanently deleted.
+            </label>
+          </div>
+        )}
+        <p className="mt-3 font-medium text-red-700">This can't be undone.</p>
+        {del.isError && <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-red-700">{errorMessage(del.error)}</p>}
+      </ConfirmDialog>
     </>
   );
 }

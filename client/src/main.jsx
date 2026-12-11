@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider } from './context/AuthContext';
 import App from './App';
 import ErrorBoundary from './components/ErrorBoundary';
+import { DownloadProvider } from './components/DownloadDialog';
 import './index.css';
 
 const queryClient = new QueryClient({
@@ -17,7 +18,9 @@ ReactDOM.createRoot(document.getElementById('root')).render(
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
         <AuthProvider>
-          <App />
+          <DownloadProvider>
+            <App />
+          </DownloadProvider>
         </AuthProvider>
       </BrowserRouter>
     </QueryClientProvider>

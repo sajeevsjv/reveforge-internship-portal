@@ -71,7 +71,7 @@ export default function InternshipDays() {
               <Link key={d._id} to={`/days/${d._id}`} className="card block p-5 transition hover:border-violet-300 hover:shadow-md">
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <div className="text-lg font-semibold text-slate-900">{d.title}</div>
+                    <div className="text-lg font-semibold text-ink">{d.title}</div>
                     <div className="text-sm text-slate-500">{formatDay(d.date, { weekday: 'long', timeZone: 'UTC' })}</div>
                   </div>
                   <DayStatusBadge status={d.status} />

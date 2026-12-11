@@ -11,7 +11,7 @@ Requirements: Node 20+ and MongoDB running on `mongodb://127.0.0.1:27017`.
 cd server
 npm install
 cp .env.example .env      # then set JWT_SECRET and the admin login
-npm run seed              # creates the first admin from .env
+npm run seed:admin        # creates the admin from ADMIN_* in .env (add -- --reset to update it)
 npm run dev
 
 # Web app (http://localhost:5173)

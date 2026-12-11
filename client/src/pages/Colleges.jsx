@@ -24,7 +24,7 @@ function Row({ college, isAdmin }) {
         <td className="td" colSpan={6}>
           <form className="flex flex-wrap items-end gap-3" onSubmit={(e) => { e.preventDefault(); save.mutate(edit); }}>
             {['name', 'city', 'contactPerson', 'contactPhone'].map((f) => (
-              <div key={f} className={f === 'name' ? 'min-w-[280px] flex-1' : 'w-44'}>
+              <div key={f} className={f === 'name' ? 'w-full sm:min-w-[280px] sm:flex-1' : 'w-full sm:w-44'}>
                 <label className="label capitalize">{f.replace(/([A-Z])/g, ' $1')}</label>
                 <input className="input" value={edit[f] || ''} onChange={(e) => setEdit({ ...edit, [f]: e.target.value })} />
               </div>
@@ -39,7 +39,7 @@ function Row({ college, isAdmin }) {
   }
   return (
     <tr>
-      <td className="td font-medium text-slate-900">
+      <td className="td font-medium text-ink">
         <Link className="hover:text-violet-700" to={`/students?college=${college._id}`}>{college.name}</Link>
         {college.contactPerson && <div className="text-xs font-normal text-slate-400">{college.contactPerson} {college.contactPhone}</div>}
       </td>

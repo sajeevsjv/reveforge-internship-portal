@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, downloadFile, errorMessage } from '../api/client';
+import { api, errorMessage } from '../api/client';
+import { useDownload } from '../components/DownloadDialog';
 import PageHeader from '../components/PageHeader';
 import { formatDateTime, ordinalYear } from '../utils/format';
 
@@ -16,7 +17,7 @@ const post = (url, file) => {
   return api.post(url, fd).then((r) => r.data);
 };
 
-function Stat({ label, value, tone = 'text-slate-900' }) {
+function Stat({ label, value, tone = 'text-ink' }) {
   return (
     <div className="rounded-lg bg-slate-50 p-4">
       <div className="text-xs text-slate-500">{label}</div>
@@ -36,6 +37,7 @@ function IssueList({ title, items, render, tone }) {
 }
 
 export default function ImportStudents() {
+  const download = useDownload();
   const qc = useQueryClient();
   const inputRef = useRef(null);
   const [file, setFile] = useState(null);
@@ -68,7 +70,12 @@ export default function ImportStudents() {
       <PageHeader
         title="Import students"
         subtitle="Upload an Excel (.xlsx) or CSV file. Students are matched by phone number: new ones are added, existing ones are updated. Internship status is never changed by an import."
-        actions={<button className="btn-secondary" onClick={() => downloadFile('/import/template', 'students-template.csv')}>Download template</button>}
+        actions={<button className="btn-secondary" onClick={() => download({
+              url: '/import/template',
+              fileName: 'students-template.csv',
+              title: 'Download the student file template?',
+              details: ['Empty CSV with the correct column headings', 'Fill it in Excel or Google Sheets, then upload it here'],
+            })}>Download template</button>}
       />
 
       {/* Step 1: choose file */}
@@ -95,13 +102,13 @@ export default function ImportStudents() {
       {/* Step 2: preview */}
       {p && !r && (
         <div className="card mb-6 p-6">
-          <h2 className="mb-4 font-semibold text-slate-900">Preview</h2>
+          <h2 className="mb-4 font-semibold text-ink">Preview</h2>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
             <Stat label="Rows in file" value={p.totalRows} />
             <Stat label="Valid rows" value={p.validRows} tone="text-emerald-700" />
             <Stat label="New students" value={p.newStudents} tone="text-violet-700" />
             <Stat label="Already in portal" value={p.existingStudents} />
-            <Stat label="Rows with errors" value={p.errors.length} tone={p.errors.length ? 'text-red-600' : 'text-slate-900'} />
+            <Stat label="Rows with errors" value={p.errors.length} tone={p.errors.length ? 'text-red-600' : 'text-ink'} />
           </div>
 
           <div className="mt-5 grid gap-4 md:grid-cols-2">
@@ -111,7 +118,7 @@ export default function ImportStudents() {
                 {Object.entries(FIELD_LABELS).map(([k, label]) => (
                   <li key={k} className="flex justify-between rounded bg-slate-50 px-3 py-1.5">
                     <span className="text-slate-600">{label}</span>
-                    {p.mapping[k] ? <span className="text-slate-900">← “{p.mapping[k]}”</span> : <span className="text-slate-400">not in file</span>}
+                    {p.mapping[k] ? <span className="text-ink">← “{p.mapping[k]}”</span> : <span className="text-slate-400">not in file</span>}
                   </li>
                 ))}
               </ul>
@@ -173,7 +180,7 @@ export default function ImportStudents() {
             <Stat label="Added" value={r.inserted} tone="text-emerald-700" />
             <Stat label="Updated" value={r.updated} />
             <Stat label="Unchanged" value={r.unchanged} />
-            <Stat label="Failed" value={r.failed} tone={r.failed ? 'text-red-600' : 'text-slate-900'} />
+            <Stat label="Failed" value={r.failed} tone={r.failed ? 'text-red-600' : 'text-ink'} />
             <Stat label="New colleges" value={r.collegesCreated} />
           </div>
           <IssueList title="Failed rows" items={r.errors} tone="border-red-200 bg-red-50 text-red-800"
