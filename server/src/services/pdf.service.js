@@ -74,8 +74,12 @@ function banner(doc, title, subtitle) {
   }
   doc.font('Helvetica-Bold').fontSize(15).fillColor(INK).text(safe(title), m.left + w * 0.35, top + 1, { width: w * 0.65, align: 'right', lineBreak: false });
   doc.font('Helvetica').fontSize(8.5).fillColor(MUTED).text('ONE DAY INTERNSHIP PROGRAM', m.left + w * 0.35, top + 21, { width: w * 0.65, align: 'right', lineBreak: false, characterSpacing: 1 });
+  const contact = [env.org.website, env.org.email, env.org.phone].filter(Boolean).join('  ·  ');
+  if (contact) {
+    doc.font('Helvetica').fontSize(7.5).fillColor(MUTED).text(contact, m.left, top + 40, { width: w * 0.5, lineBreak: false });
+  }
   if (subtitle) {
-    doc.font('Helvetica').fontSize(9).fillColor(BRAND_DARK).text(safe(subtitle), m.left + w * 0.25, top + 33, { width: w * 0.75, align: 'right', height: 12, ellipsis: true });
+    doc.font('Helvetica').fontSize(9).fillColor(BRAND_DARK).text(safe(subtitle), m.left + w * 0.5, top + 33, { width: w * 0.5, align: 'right', height: 12, ellipsis: true });
   }
   doc.rect(m.left, top + 52, w, 2).fill(brandGradient(doc, m.left, 0, w));
   doc.fillColor(INK);
@@ -99,7 +103,7 @@ function footers(doc) {
       .fillColor(SKY).text('BUILD. ', { continued: true, characterSpacing: 1.2 })
       .fillColor(PINK).text('LAUNCH.', { lineBreak: false, characterSpacing: 1.2 });
     doc.font('Helvetica').fontSize(7.5).fillColor(MUTED);
-    doc.text(`Generated ${stamp} · ${env.org.name}, ${env.org.venue}`, m.left, y, { width: width - m.left - m.right, align: 'center', lineBreak: false });
+    doc.text([env.org.website, `Generated ${stamp}`].filter(Boolean).join('  ·  '), m.left, y, { width: width - m.left - m.right, align: 'center', lineBreak: false });
     doc.text(`Page ${i + 1} of ${range.count}`, m.left, y, { width: width - m.left - m.right, align: 'right', lineBreak: false });
     m.bottom = bottom;
   }
@@ -216,6 +220,46 @@ function statBoxes(doc, stats) {
   doc.x = m.left;
 }
 
+/** "About Reveforge" panel: who we are, what the assessment means, how to reach us. */
+function aboutPanel(doc) {
+  const m = doc.page.margins;
+  const w = usableWidth(doc);
+  const colW = (w - 44) / 2;
+  const left = [
+    ['ABOUT ' + env.org.name.toUpperCase(), env.org.about],
+    ['PROGRAMS', env.org.programs],
+  ].filter(([, t]) => t);
+  const right = [
+    ['ABOUT THIS ASSESSMENT', "The one-day internship measures a student's current level in aptitude & logical reasoning, "
+      + 'group discussion and an HR interview. It is not a pass/fail test: the scores show strengths and what to work on next.'],
+    ['CONTACT', [env.org.website, env.org.email, env.org.phone].filter(Boolean).join('\n')],
+  ].filter(([, t]) => t);
+  const blockH = (items) => items.reduce((h, [, t]) => h + 12 + doc.font('Helvetica').fontSize(8.5).heightOfString(safe(t), { width: colW }) + 8, 0);
+  const h = Math.max(blockH(left), blockH(right)) + 30 + (env.org.tagline ? 14 : 0);
+
+  // Sits at the bottom of the page, just above the signature; moves to a new page if the content is too long.
+  const bottomY = () => doc.page.height - m.bottom - 54 - h;
+  if (doc.y + 14 > bottomY()) doc.addPage();
+  const y = bottomY();
+  doc.roundedRect(m.left, y, w, h, 10).fill(BRAND_SOFT);
+  doc.rect(m.left, y + 12, 3, h - 24).fill(brandGradient(doc, m.left, 0, 3));
+  const draw = (items, x) => {
+    let cy = y + 14;
+    for (const [label, text] of items) {
+      doc.font('Helvetica-Bold').fontSize(7.5).fillColor(BRAND_DARK).text(label, x, cy, { width: colW, characterSpacing: 0.8 });
+      doc.font('Helvetica').fontSize(8.5).fillColor(INK).text(safe(text), x, cy + 11, { width: colW, lineGap: 1 });
+      cy = doc.y + 8;
+    }
+  };
+  draw(left, m.left + 16);
+  draw(right, m.left + 28 + colW);
+  if (env.org.tagline) {
+    doc.font('Helvetica-BoldOblique').fontSize(9).fillColor(BRAND).text(safe(env.org.tagline), m.left + 16, y + h - 20, { width: w - 32, lineBreak: false });
+  }
+  doc.y = y + h;
+  doc.x = m.left;
+}
+
 const marksOf = (s, r) => s.internship?.[r]?.marks;
 // Skip the department when the course name already contains it ("B.Sc Computer Science" + "Computer Science").
 const courseText = (s) => (s.department && !String(s.course).toLowerCase().includes(s.department.toLowerCase()) ? `${s.course} / ${s.department}` : s.course);
@@ -303,9 +347,11 @@ export function scorecardPdf(res, student) {
     }
   }
 
+  aboutPanel(doc);
+
   // Signature line
-  ensureSpace(doc, 70);
-  const sy = Math.max(doc.y + 40, doc.page.height - doc.page.margins.bottom - 40);
+  ensureSpace(doc, 42);
+  const sy = Math.max(doc.y + 28, doc.page.height - doc.page.margins.bottom - 28);
   doc.moveTo(doc.page.width - m.right - 170, sy).lineTo(doc.page.width - m.right, sy).lineWidth(0.6).strokeColor(MUTED).stroke();
   doc.font('Helvetica').fontSize(8.5).fillColor(MUTED)
     .text(`Authorised signatory, ${env.org.name}`, doc.page.width - m.right - 170, sy + 5, { width: 170, align: 'center', lineBreak: false });

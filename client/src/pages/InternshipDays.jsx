@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { api } from '../api/client';
+import { api, isUncertainError } from '../api/client';
 import PageHeader from '../components/PageHeader';
 import Spinner from '../components/Spinner';
 import DayForm from '../components/DayForm';
@@ -28,7 +28,18 @@ export default function InternshipDays() {
   });
 
   const create = async (body) => {
-    const { data: day } = await api.post('/days', body);
+    let day;
+    try {
+      ({ data: day } = await api.post('/days', body));
+    } catch (err) {
+      // No clear answer (502, timeout, dropped connection): the day may have been created anyway.
+      // Look it up by date before showing an error, so the user isn't told it failed when it didn't.
+      if (!isUncertainError(err)) throw err;
+      day = await api.get('/days')
+        .then((r) => r.data.items.find((d) => String(d.date).slice(0, 10) === body.date))
+        .catch(() => null);
+      if (!day) throw err;
+    }
     qc.invalidateQueries({ queryKey: ['days'] });
     qc.invalidateQueries({ queryKey: ['dashboard'] });
     navigate(`/days/${day._id}`);

@@ -23,5 +23,15 @@ export const env = {
   org: {
     name: process.env.ORG_NAME || 'Reveforge',
     venue: process.env.ORG_VENUE || 'Reveforge Office',
+    // Shown on PDF headers, footers and the scorecard "About" panel (from reveforge.com).
+    website: process.env.ORG_WEBSITE ?? 'reveforge.com',
+    email: process.env.ORG_EMAIL ?? 'admissions@reveforge.com',
+    phone: process.env.ORG_PHONE ?? '+91 93536 16596',
+    tagline: process.env.ORG_TAGLINE ?? 'Most programs teach. We transform.',
+    about: process.env.ORG_ABOUT
+      ?? 'Reveforge is an AI-integrated IT training institute and career transformation company in Edappal, Kerala. '
+      + 'It runs job-focused tech programs with a 3-month internship, on campus and online across India.',
+    programs: process.env.ORG_PROGRAMS
+      ?? 'MERN · MEAN · Data Analytics & Power BI · Cloud & DevOps · ASP.NET Core & Angular · Automation Testing · UI/UX · Digital Marketing · Flutter',
   },
 };

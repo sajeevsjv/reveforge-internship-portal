@@ -64,6 +64,7 @@ export async function countsFor(dayIds) {
     return {
       ...counts,
       pending: counts.total - counts.present - counts.absent, // attendance not marked yet
+      marksPending: counts.present - counts.scored, // present, but not all three marks entered
       avgPercentage: counts.avgPercentage == null ? null : Math.round(counts.avgPercentage * 10) / 10,
     };
   };

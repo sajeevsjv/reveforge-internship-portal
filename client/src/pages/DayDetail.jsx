@@ -181,7 +181,7 @@ function ParticipantsTab({ day, isAdmin, onChanged, setNotice, onOpenMarks }) {
                             <b>{i.total}</b> · {i.percentage}%
                           </span>
                         ) : (
-                          <span className="text-xs text-amber-600">{i.total != null ? `${i.total} so far` : 'Not marked'}</span>
+                          <span className="text-xs text-amber-600">{i.total != null ? `${i.total} so far` : 'Marks pending'}</span>
                         )}
                         {canMarkAttendance && i.attendance === 'present' && (
                           <button className="text-xs font-medium text-violet-700 hover:underline" onClick={onOpenMarks}>
@@ -548,13 +548,14 @@ export default function DayDetail() {
           ['Seats filled', `${c.total} / ${day.capacity}`, 'text-ink'],
           ['Present', c.present, 'text-emerald-700'],
           ['Absent', c.absent, 'text-amber-700'],
-          ['Not marked', c.pending, 'text-slate-500'],
-          ['Marks done', `${c.scored} / ${c.present}`, 'text-violet-700'],
+          ['Attendance pending', c.pending, c.pending ? 'text-amber-700' : 'text-slate-400'],
+          ['Marks pending', c.marksPending ?? c.present - c.scored, (c.marksPending ?? c.present - c.scored) ? 'text-amber-700' : 'text-slate-400', `${c.scored} of ${c.present} present marked`],
           ['Avg score', c.avgPercentage != null ? `${c.avgPercentage}%` : '—', 'text-violet-700'],
-        ].map(([label, value, tone]) => (
+        ].map(([label, value, tone, hint]) => (
           <div key={label} className="card p-4">
             <div className="text-xs text-slate-500">{label}</div>
             <div className={`mt-1 text-2xl font-semibold tabular-nums ${tone}`}>{value}</div>
+            {hint && <div className="mt-0.5 text-[11px] text-slate-400">{hint}</div>}
           </div>
         ))}
       </div>

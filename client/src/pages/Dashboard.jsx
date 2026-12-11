@@ -132,8 +132,8 @@ function DayCard({ label, day, current = false }) {
         ['Assigned', c.total, 'text-ink'],
         ['Present', c.present, 'text-emerald-700'],
         ['Absent', c.absent, 'text-amber-700'],
-        ['Not marked', c.pending, 'text-slate-500'],
-        ['Marks done', `${c.scored} / ${c.present}`, 'text-violet-700'],
+        ['Attendance pending', c.pending, c.pending ? 'text-amber-700' : 'text-slate-400'],
+        ['Marks pending', c.marksPending ?? c.present - c.scored, (c.marksPending ?? c.present - c.scored) ? 'text-amber-700' : 'text-slate-400'],
       ]
     : [['Students assigned', `${c.total} / ${day.capacity}`, 'text-ink']];
   return (

@@ -15,6 +15,10 @@ function useReliableDns() {
 export async function connectDB() {
   useReliableDns();
   mongoose.set('strictQuery', true);
-  await mongoose.connect(env.mongoUri);
+  // Fail fast (10s) instead of hanging requests when the database can't be reached.
+  await mongoose.connect(env.mongoUri, { serverSelectionTimeoutMS: 10_000 });
   console.log(`MongoDB connected: ${mongoose.connection.name}`);
+  mongoose.connection.on('disconnected', () => console.warn('MongoDB disconnected'));
+  mongoose.connection.on('reconnected', () => console.log('MongoDB reconnected'));
+  mongoose.connection.on('error', (err) => console.error('MongoDB error:', err.message));
 }

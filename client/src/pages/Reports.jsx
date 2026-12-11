@@ -200,7 +200,7 @@ export default function Reports() {
                       </td>
                       <td className="td whitespace-nowrap">
                         {day ? formatDay(day.date) : <StatusBadge status={st.internshipStatus} />}
-                        {day && i.attendance !== 'present' && <div className="text-xs capitalize text-amber-600">{i.attendance === 'pending' ? 'Not marked' : i.attendance}</div>}
+                        {day && i.attendance !== 'present' && <div className="text-xs capitalize text-amber-600">{i.attendance === 'pending' ? 'Attendance pending' : i.attendance}</div>}
                       </td>
                       {ROUNDS.map((r) => (
                         <td key={r} className="td hidden text-right tabular-nums md:table-cell">
