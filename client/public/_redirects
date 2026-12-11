@@ -1,0 +1,2 @@
+# Single-page app: serve index.html for every route so refreshing /login, /days/... works.
+/*    /index.html    200

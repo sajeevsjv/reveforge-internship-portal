@@ -36,6 +36,8 @@ Header names are matched flexibly (e.g. `Mobile`, `Phone No`, `Branch`, `Dept`),
 
 The frontend finds the API through `VITE_API_URL` (see `client/.env.example`). It is read when you run `npm run build`, so rebuild after changing it.
 
+Static hosts (Netlify, Vercel, etc.) must serve `index.html` for every route, or refreshing a page like `/login` gives a 404. For Netlify this is handled by `client/public/_redirects` (copied into `dist` on build). On Netlify use base `client`, build `npm run build`, publish `dist`, and set `VITE_API_URL` in the site's environment variables.
+
 ### Option A: same domain (recommended)
 Serve `client/dist` and the API from one domain, with Nginx (or similar) forwarding `/api` to Node.
 - client: leave `VITE_API_URL` empty, then run `npm run build`
