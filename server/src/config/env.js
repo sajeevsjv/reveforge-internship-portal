@@ -19,7 +19,7 @@ export const env = {
     ? process.env.COOKIE_SAMESITE.toLowerCase()
     : 'lax',
   // Hosting behind a proxy / load balancer (Nginx, Render, Railway...): number of proxy hops.
-  trustProxy: process.env.TRUST_PROXY !== undefined ? Number(process.env.TRUST_PROXY) || 0 : process.env.NODE_ENV === 'production' ? 1 : 0,
+  trustProxy: process.env.TRUST_PROXY !== undefined ? Number(process.env.TRUST_PROXY) || 0 : process.env.NODE_ENV === 'production' || process.env.RENDER ? 1 : 0,
   org: {
     name: process.env.ORG_NAME || 'Reveforge',
     venue: process.env.ORG_VENUE || 'Reveforge Office',

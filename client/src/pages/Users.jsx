@@ -16,6 +16,7 @@ export default function Users() {
   const [newPassword, setNewPassword] = useState('');
   const [message, setMessage] = useState(null);
   const [deactivating, setDeactivating] = useState(null);
+  const [deleting, setDeleting] = useState(null);
 
   const { data, isLoading } = useQuery({ queryKey: ['users'], queryFn: () => api.get('/users').then((r) => r.data.items) });
   const done = (text) => {
@@ -38,6 +39,24 @@ export default function Users() {
     },
     onError: (e) => { setDeactivating(null); fail(e); },
   });
+
+  // What deleting this user would affect, loaded when the popup opens.
+  const usage = useQuery({
+    queryKey: ['user-usage', deleting?._id],
+    queryFn: () => api.get(`/users/${deleting._id}/usage`).then((r) => r.data),
+    enabled: Boolean(deleting),
+    staleTime: 0,
+  });
+  const remove = useMutation({
+    mutationFn: (u) => api.delete(`/users/${u._id}`),
+    onSuccess: (_r, u) => {
+      setDeleting(null);
+      qc.invalidateQueries({ queryKey: ['days'] });
+      qc.invalidateQueries({ queryKey: ['day'] });
+      done(`${u.name} was deleted.`);
+    },
+  });
+  const openDelete = (u) => { remove.reset(); setDeleting(u); };
 
   return (
     <>
@@ -115,10 +134,11 @@ export default function Users() {
                         <span className="space-x-3 text-xs">
                           {!self && <button className="text-violet-700 hover:underline" onClick={() => { setResetFor(u._id); setNewPassword(''); }}>Reset password</button>}
                           {!self && (
-                            <button className={u.active ? 'font-medium text-red-600 hover:underline' : 'font-medium text-emerald-700 hover:underline'} onClick={() => (u.active ? setDeactivating(u) : update.mutate({ id: u._id, active: true }))}>
+                            <button className={u.active ? 'font-medium text-amber-700 hover:underline' : 'font-medium text-emerald-700 hover:underline'} onClick={() => (u.active ? setDeactivating(u) : update.mutate({ id: u._id, active: true }))}>
                               {u.active ? 'Deactivate' : 'Activate'}
                             </button>
                           )}
+                          {!self && <button className="link-danger font-medium" onClick={() => openDelete(u)}>Delete</button>}
                         </span>
                       )}
                     </td>
@@ -140,6 +160,50 @@ export default function Users() {
       >
         <p>{deactivating?.name} ({deactivating?.email}) will lose access right away and won't be able to sign in until you activate the account again.</p>
         <p className="mt-2">Their past attendance and marks stay as they are.</p>
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={Boolean(deleting)}
+        danger
+        busy={remove.isPending}
+        title={`Delete ${deleting?.name ?? ''}?`}
+        confirmLabel="Delete user"
+        confirmDisabled={usage.isLoading}
+        onConfirm={() => remove.mutate(deleting)}
+        onCancel={() => setDeleting(null)}
+      >
+        <p>
+          <span className="font-medium text-ink">{deleting?.name}</span> ({deleting?.email}, {deleting?.role}) will be removed
+          permanently and won't be able to sign in.
+        </p>
+        {usage.isLoading && <p className="mt-3 text-xs text-slate-400">Checking their activity…</p>}
+        {usage.data && (usage.data.days > 0 || usage.data.studentsMarked > 0) && (
+          <ul className="mt-3 list-disc space-y-1 rounded-lg bg-amber-50 py-2 pl-8 pr-3 text-xs text-amber-900">
+            {usage.data.days > 0 && (
+              <li>
+                Removed as evaluator from {usage.data.days} internship{usage.data.days === 1 ? '' : 's'}
+                {usage.data.upcomingDays > 0 && ` (${usage.data.upcomingDays} not completed yet)`}.
+              </li>
+            )}
+            {usage.data.studentsMarked > 0 && (
+              <li>
+                Marks they entered for {usage.data.studentsMarked} student{usage.data.studentsMarked === 1 ? '' : 's'} are kept, but
+                scorecards will no longer show them as the evaluator.
+              </li>
+            )}
+          </ul>
+        )}
+        {usage.data && deleting?.active && (usage.data.days > 0 || usage.data.studentsMarked > 0) && (
+          <p className="mt-3 text-xs">
+            To keep their name on past records, {' '}
+            <button type="button" className="font-medium text-violet-700 hover:underline"
+              onClick={() => { const u = deleting; setDeleting(null); setDeactivating(u); }}>
+              deactivate them instead
+            </button>.
+          </p>
+        )}
+        <p className="mt-3 font-medium text-red-700">This can't be undone.</p>
+        {remove.isError && <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-red-700">{errorMessage(remove.error)}</p>}
+        {usage.isError && <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-red-700">{errorMessage(usage.error)}</p>}
       </ConfirmDialog>
     </>
   );

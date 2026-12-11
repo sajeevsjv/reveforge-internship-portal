@@ -31,6 +31,8 @@ router.patch('/auth/password', users.changeOwnPassword);
 router.get('/users', admin, users.listUsers);
 router.post('/users', admin, users.createUser);
 router.patch('/users/:id', admin, users.updateUser);
+router.get('/users/:id/usage', admin, users.userUsage);
+router.delete('/users/:id', admin, users.deleteUser);
 
 // Dashboard
 router.get('/stats/dashboard', stats.dashboard);

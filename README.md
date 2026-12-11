@@ -36,7 +36,13 @@ Header names are matched flexibly (e.g. `Mobile`, `Phone No`, `Branch`, `Dept`),
 
 The frontend finds the API through `VITE_API_URL` (see `client/.env.example`). It is read when you run `npm run build`, so rebuild after changing it.
 
-Static hosts (Netlify, Vercel, etc.) must serve `index.html` for every route, or refreshing a page like `/login` gives a 404. For Netlify this is handled by `client/public/_redirects` (copied into `dist` on build). On Netlify use base `client`, build `npm run build`, publish `dist`, and set `VITE_API_URL` in the site's environment variables.
+Static hosts (Netlify, Vercel, etc.) must serve `index.html` for every route, or refreshing a page like `/login` gives a 404. For Netlify this is handled by `client/public/_redirects` (copied into `dist` on build). On Netlify use base `client`, build `npm run build`, publish `dist`.
+
+### Netlify (frontend) + Render (API) - current setup
+`client/public/_redirects` makes Netlify forward `/api/*` to the Render API, so the browser sees one site and the login cookie always works.
+- Netlify: no `VITE_API_URL` (remove it if set), then redeploy.
+- Render: start command `npm start` (not `npm run dev`); environment `NODE_ENV=production`, `CLIENT_URL=https://reveforge-internship-portal.netlify.app`, `COOKIE_SAMESITE=lax`, plus `MONGO_URI`, `JWT_SECRET`, `ADMIN_*`.
+- If the Render URL changes, update the `/api/*` line in `client/public/_redirects`.
 
 ### Option A: same domain (recommended)
 Serve `client/dist` and the API from one domain, with Nginx (or similar) forwarding `/api` to Node.

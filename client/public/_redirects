@@ -1,2 +1,7 @@
-# Single-page app: serve index.html for every route so refreshing /login, /days/... works.
-/*    /index.html    200
+# 1) API: Netlify forwards /api/* to the Render backend. The browser only ever talks to the
+#    Netlify domain, so the login cookie is first-party and works in every browser (Safari too).
+#    Leave VITE_API_URL empty on Netlify when using this.
+/api/*    https://reveforge-internship-portal.onrender.com/api/:splat    200
+
+# 2) Single-page app: serve index.html for every other route so refreshing /login, /days/... works.
+/*        /index.html    200
