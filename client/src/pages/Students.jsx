@@ -9,6 +9,7 @@ import Spinner from '../components/Spinner';
 import { useAuth } from '../context/AuthContext';
 import { ordinalYear } from '../utils/format';
 import StudentFilters, { FILTER_DEFS, SearchBox } from '../components/StudentFilters';
+import AddStudentDialog from '../components/AddStudentDialog';
 
 
 export default function Students() {
@@ -44,14 +45,21 @@ export default function Students() {
   const activeFilters = Object.keys(FILTER_DEFS).filter((k) => params.get(k)).length + (params.get('q') ? 1 : 0);
 
   const hasFilters = activeFilters > 0;
+  const [adding, setAdding] = useState(false);
 
   return (
     <>
       <PageHeader
         title="Students"
-        subtitle="All students imported from colleges"
-        actions={isAdmin && <Link className="btn-primary" to="/import">Import students</Link>}
+        subtitle="All students imported from colleges or added one by one"
+        actions={isAdmin && (
+          <>
+            <Link className="btn-secondary" to="/import">Import students</Link>
+            <button className="btn-primary" onClick={() => setAdding(true)}>+ Add student</button>
+          </>
+        )}
       />
+      <AddStudentDialog open={adding} onClose={() => setAdding(false)} />
 
       <div className="card mb-4 space-y-3 p-3 sm:p-4">
         <div className="flex flex-col gap-2 sm:flex-row">

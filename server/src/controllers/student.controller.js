@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import { Student, STUDENT_STATUSES } from '../models/Student.js';
 import { College } from '../models/College.js';
+import { resolveColleges } from '../services/import.service.js';
 import { ApiError } from '../utils/ApiError.js';
 import {
   clean, normalizePhone, normalizeEmail, normalizeYear, normalizePassingYear,
@@ -138,12 +139,30 @@ function profileUpdate(body) {
 }
 
 export async function createStudent(req, res) {
-  const { set } = profileUpdate({ ...req.body });
-  for (const f of ['name', 'phone', 'course', 'college']) {
-    if (!set[f]) throw new ApiError(400, `${f} is required`);
+  const body = { ...(req.body || {}) };
+  // College: pick an existing one (college id) or type a name (collegeName). A typed name is matched
+  // the same way imports match colleges, so "MES College, Ponnani" won't create a duplicate.
+  const collegeName = clean(body.collegeName);
+  delete body.collegeName;
+  if (!body.college && collegeName) {
+    const { idByKey } = await resolveColleges([collegeName]);
+    body.college = String([...idByKey.values()][0]);
+  }
+  if (!body.college) throw new ApiError(400, 'College is required');
+
+  const { set } = profileUpdate(body);
+  const labels = { name: 'Name', phone: 'Phone', course: 'Course' };
+  for (const f of Object.keys(labels)) {
+    if (!set[f]) throw new ApiError(400, `${labels[f]} is required`);
   }
   if (!(await College.exists({ _id: set.college }))) throw new ApiError(400, 'College not found');
+
+  const existing = await Student.findOne({ phone: set.phone }).select('name').lean();
+  if (existing) {
+    throw new ApiError(409, `${existing.name} is already registered with this phone number`, { existingId: String(existing._id), existingName: existing.name });
+  }
   const student = await Student.create(set);
+  await student.populate('college', 'name city');
   res.status(201).json(student);
 }
 
