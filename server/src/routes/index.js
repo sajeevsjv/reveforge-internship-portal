@@ -55,8 +55,11 @@ router.delete('/students/:id', admin, students.deleteStudent);
 
 // Colleges
 router.get('/colleges', colleges.listColleges);
+router.get('/colleges/match', colleges.matchCollege);
 router.post('/colleges', admin, colleges.createCollege);
 router.patch('/colleges/:id', admin, colleges.updateCollege);
+router.post('/colleges/:id/merge', admin, colleges.mergeColleges);
+router.delete('/colleges/:id', admin, colleges.deleteCollege);
 
 // Internship days
 router.get('/days', days.listDays);

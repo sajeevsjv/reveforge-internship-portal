@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import { env } from './config/env.js';
 import { connectDB } from './config/db.js';
+import { syncCollegeKeys } from './services/college.service.js';
 import { app } from './app.js';
 
 // Log instead of dying silently: a crash mid-request is what proxies report as "502 Bad Gateway".
@@ -35,6 +36,10 @@ try {
   // Otherwise Node closes a socket the proxy is about to reuse, and that request fails with a 502.
   server.keepAliveTimeout = 65_000;
   server.headersTimeout = 66_000;
+  // College matching rules may have changed: bring stored keys up to date (never blocks startup).
+  syncCollegeKeys()
+    .then((n) => n && console.log(`Updated matching keys for ${n} college${n > 1 ? 's' : ''}`))
+    .catch((err) => console.error('College key sync failed:', err.message));
 } catch (err) {
   console.error('Failed to start server:', err.message);
   process.exit(1);

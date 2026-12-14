@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, errorMessage } from '../api/client';
@@ -7,7 +7,6 @@ const EMPTY = {
   name: '', phone: '', email: '', collegeName: '', course: '', department: '',
   year: '', yearOfPassing: '', interestedIn: '', place: '',
 };
-const norm = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
 /** Popup form to add one student (the single-entry version of Import students). */
 export default function AddStudentDialog({ open, onClose }) {
@@ -21,15 +20,27 @@ export default function AddStudentDialog({ open, onClose }) {
     queryFn: () => api.get('/colleges').then((r) => r.data.items),
     enabled: open,
   });
-  const collegeMatch = useMemo(
-    () => (form.collegeName.trim() ? colleges?.find((c) => norm(c.name) === norm(form.collegeName)) : null),
-    [colleges, form.collegeName],
-  );
+  // Ask the server which college a typed name is: it knows abbreviations ("Govt" = "Government")
+  // and spellings merged earlier, and suggests similar colleges ("Did you mean …?").
+  const [collegeQuery, setCollegeQuery] = useState('');
+  useEffect(() => {
+    const t = setTimeout(() => setCollegeQuery(form.collegeName.trim()), 300);
+    return () => clearTimeout(t);
+  }, [form.collegeName]);
+  const { data: collegeCheck, isFetching: checkingCollege } = useQuery({
+    queryKey: ['college-match', collegeQuery],
+    queryFn: () => api.get('/colleges/match', { params: { name: collegeQuery } }).then((r) => r.data),
+    enabled: open && Boolean(collegeQuery),
+    staleTime: 30_000,
+  });
+  const settled = collegeQuery === form.collegeName.trim() && !checkingCollege;
+  const collegeMatch = settled && collegeCheck?.match;
+  const collegeSimilar = settled && !collegeCheck?.match ? collegeCheck?.similar || [] : [];
 
   const save = useMutation({
     mutationFn: (body) => api.post('/students', body).then((r) => r.data),
     onSuccess: (student) => {
-      ['students', 'student-filters', 'colleges', 'dashboard', 'candidates'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+      ['students', 'student-filters', 'colleges', 'college-match', 'dashboard', 'candidates'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
       setAdded(student);
       // Keep college/course/year filled: the next student is usually from the same batch.
       setForm((f) => ({ ...EMPTY, collegeName: f.collegeName, course: f.course, department: f.department, year: f.year, yearOfPassing: f.yearOfPassing }));
@@ -108,10 +119,27 @@ export default function AddStudentDialog({ open, onClose }) {
               required: true,
               wide: true,
               input: { list: 'add-college-list', placeholder: 'Start typing to pick a college, or type a new one', autoComplete: 'off' },
-              hint: form.collegeName.trim() && colleges && (
-                <p className={`mt-1 text-xs ${collegeMatch ? 'text-emerald-700' : 'text-amber-700'}`}>
-                  {collegeMatch ? `Existing college: ${collegeMatch.name}` : 'New college: it will be added to the college list.'}
-                </p>
+              hint: form.collegeName.trim() && settled && collegeCheck && (
+                <div className="mt-1 text-xs">
+                  {collegeMatch ? (
+                    <p className="text-emerald-700">Existing college: {collegeMatch.name}</p>
+                  ) : collegeSimilar.length ? (
+                    <p className="text-amber-700">
+                      Did you mean{' '}
+                      {collegeSimilar.map((c, i) => (
+                        <span key={c._id}>
+                          {i > 0 && ' or '}
+                          <button type="button" className="font-semibold text-violet-700 underline" onClick={() => setForm((f) => ({ ...f, collegeName: c.name }))}>
+                            {c.name}
+                          </button>
+                        </span>
+                      ))}
+                      ? Otherwise it will be added as a new college.
+                    </p>
+                  ) : (
+                    <p className="text-amber-700">New college: it will be added to the college list.</p>
+                  )}
+                </div>
               ),
             })}
             <datalist id="add-college-list">

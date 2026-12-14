@@ -94,8 +94,36 @@ export function formatDepartment(v) {
     .join(' ');
 }
 
-/** Key used to match the same college regardless of case/spacing/punctuation. */
+// Spellings that mean the same thing in college names ("Govt" = "Government").
+const COLLEGE_WORDS = {
+  govt: 'government', gov: 'government', gvt: 'government', govern: 'government',
+  coll: 'college', clg: 'college', colg: 'college',
+  sci: 'science', sciences: 'science',
+  engg: 'engineering', engineerin: 'engineering',
+  univ: 'university', uni: 'university',
+  inst: 'institute', instt: 'institute',
+  tech: 'technology', technologies: 'technology',
+  mgmt: 'management', mgt: 'management',
+  hss: 'higher secondary school',
+  st: 'saint', snt: 'saint',
+};
+// Words that add nothing when telling colleges apart ("Arts & Science" = "Arts and Science" = "Arts Science").
+const COLLEGE_FILLER = new Set(['and', 'of', 'the', 'for', 'at', 'in']);
+
+/**
+ * Key used to match the same college regardless of case, spacing, punctuation, "&" / "and"
+ * and common abbreviations: "GOVT ARTS AND SCIENCE COLLEGE" = "Government Arts & Science College".
+ */
 export const collegeKey = (name) =>
-  collapse(name).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  collapse(name)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .split(' ')
+    .map((w) => COLLEGE_WORDS[w] || w)
+    .join(' ')
+    .split(' ')
+    .filter((w) => w && !COLLEGE_FILLER.has(w))
+    .join(' ');
 
 export const escapeRegex = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

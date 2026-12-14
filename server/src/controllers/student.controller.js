@@ -144,22 +144,24 @@ export async function createStudent(req, res) {
   // the same way imports match colleges, so "MES College, Ponnani" won't create a duplicate.
   const collegeName = clean(body.collegeName);
   delete body.collegeName;
-  if (!body.college && collegeName) {
-    const { idByKey } = await resolveColleges([collegeName]);
-    body.college = String([...idByKey.values()][0]);
-  }
-  if (!body.college) throw new ApiError(400, 'College is required');
+  if (!body.college && !collegeName) throw new ApiError(400, 'College is required');
 
+  // Check everything first: a new college is only created once the student can be saved,
+  // so a failed save never leaves an empty college behind.
   const { set } = profileUpdate(body);
   const labels = { name: 'Name', phone: 'Phone', course: 'Course' };
   for (const f of Object.keys(labels)) {
     if (!set[f]) throw new ApiError(400, `${labels[f]} is required`);
   }
-  if (!(await College.exists({ _id: set.college }))) throw new ApiError(400, 'College not found');
+  if (set.college && !(await College.exists({ _id: set.college }))) throw new ApiError(400, 'College not found');
 
   const existing = await Student.findOne({ phone: set.phone }).select('name').lean();
   if (existing) {
     throw new ApiError(409, `${existing.name} is already registered with this phone number`, { existingId: String(existing._id), existingName: existing.name });
+  }
+  if (!set.college) {
+    const { idByKey } = await resolveColleges([collegeName]);
+    set.college = idByKey.values().next().value;
   }
   const student = await Student.create(set);
   await student.populate('college', 'name city');

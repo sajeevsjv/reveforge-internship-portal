@@ -2,6 +2,7 @@ import { readTable } from './fileReader.js';
 import { College } from '../models/College.js';
 import { Student } from '../models/Student.js';
 import { ImportLog } from '../models/ImportLog.js';
+import { findCollegesByKeys } from './college.service.js';
 import {
   clean, normalizePhone, normalizeEmail, normalizeYear, normalizePassingYear,
   formatName, formatPlace, formatDepartment, collegeKey,
@@ -148,8 +149,8 @@ export async function resolveColleges(names) {
     const key = collegeKey(name);
     if (!byKey.has(key)) byKey.set(key, name);
   }
-  const existing = await College.find({ key: { $in: [...byKey.keys()] } }).lean();
-  const idByKey = new Map(existing.map((c) => [c.key, c._id]));
+  // Matches a college's own key or a spelling merged into it earlier.
+  const idByKey = await findCollegesByKeys([...byKey.keys()]);
 
   const toCreate = [...byKey.entries()]
     .filter(([key]) => !idByKey.has(key))
