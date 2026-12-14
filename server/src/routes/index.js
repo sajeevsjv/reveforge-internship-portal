@@ -77,6 +77,7 @@ router.patch('/days/:id/attendance', days.markAttendance); // admin or assigned 
 router.post('/days/:id/assign/preview', admin, uploadCsv, days.previewAssignFile);
 router.post('/days/:id/assign', admin, uploadCsv, days.assignFromFile);
 router.put('/days/:id/marks', days.saveMarks); // admin or assigned evaluator
+router.put('/days/:id/common-remarks', days.saveCommonRemarks); // admin or assigned evaluator
 
 // Reports & downloads
 router.get('/reports/students', reports.search);

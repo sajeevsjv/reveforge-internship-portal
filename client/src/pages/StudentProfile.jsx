@@ -199,6 +199,7 @@ export default function StudentProfile() {
                   </div>
                 )}
                 {i.overallRemarks && <Detail label="Remarks" value={i.overallRemarks} />}
+                {i.attendance === 'present' && i.day?.commonRemarks && <Detail label="Common remarks (whole batch)" value={i.day.commonRemarks} />}
               </dl>
             )}
             {s.internshipStatus === 'absent' && (

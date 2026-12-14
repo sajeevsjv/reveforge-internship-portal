@@ -11,6 +11,7 @@ import DayStatusBadge from '../components/DayStatusBadge';
 import StudentFilters, { SearchBox } from '../components/StudentFilters';
 import AssignFromFile from '../components/AssignFromFile';
 import MarksSheet from '../components/MarksSheet';
+import ConfirmDialog from '../components/ConfirmDialog';
 import { useAuth } from '../context/AuthContext';
 import { formatDayLong, ordinalYear, todayInput, toInputDate } from '../utils/format';
 import { ROUNDS } from '../utils/scoring';
@@ -63,7 +64,8 @@ function ParticipantsTab({ day, isAdmin, onChanged, setNotice, onOpenMarks }) {
   });
   const [selected, setSelected] = useState(new Set());
   const [busy, setBusy] = useState(false);
-  const [confirmRemove, setConfirmRemove] = useState(null);
+  const [confirmRemove, setConfirmRemove] = useState(null); // the student to remove
+  const [removeAck, setRemoveAck] = useState(false);
 
   const locked = day.status === 'completed';
   const canEdit = day.canEvaluate && !locked; // admin, or an evaluator assigned to this day
@@ -91,8 +93,23 @@ function ParticipantsTab({ day, isAdmin, onChanged, setNotice, onOpenMarks }) {
         : null
     ).then(() => setSelected(new Set()));
 
-  const remove = (id) =>
-    run(() => api.delete(`/days/${day._id}/participants/${id}`), 'Student removed from this day').then(() => setConfirmRemove(null));
+  const hasResults = (st) => st.internship.attendance === 'present' || ROUNDS.some((r) => st.internship[r]?.marks != null);
+  const askRemove = (st) => {
+    setRemoveAck(false);
+    setConfirmRemove(st);
+  };
+  const remove = (st) =>
+    run(
+      () => api.delete(`/days/${day._id}/participants/${st._id}`, { params: hasResults(st) ? { force: true } : {} }),
+      `${st.name} removed from this day`
+    ).then(() => {
+      setConfirmRemove(null);
+      setSelected((prev) => {
+        const next = new Set(prev);
+        next.delete(st._id);
+        return next;
+      });
+    });
 
   if (isLoading) return <Spinner />;
   const items = data || [];
@@ -149,7 +166,6 @@ function ParticipantsTab({ day, isAdmin, onChanged, setNotice, onOpenMarks }) {
           <tbody className="divide-y divide-slate-100">
             {items.map((s) => {
               const i = s.internship;
-              const attendanceMarked = i.attendance !== 'pending';
               return (
                   <tr key={s._id}>
                     {canMarkAttendance && (
@@ -192,16 +208,7 @@ function ParticipantsTab({ day, isAdmin, onChanged, setNotice, onOpenMarks }) {
                     </td>
                     {showActions && (
                       <td className="td text-right">
-                        {!attendanceMarked &&
-                          (confirmRemove === s._id ? (
-                            <span className="whitespace-nowrap text-xs">
-                              <button className="link-danger" disabled={busy} onClick={() => remove(s._id)}>Yes, remove</button>
-                              {' · '}
-                              <button className="text-slate-500 hover:underline" onClick={() => setConfirmRemove(null)}>Cancel</button>
-                            </span>
-                          ) : (
-                            <button className="link-danger" onClick={() => setConfirmRemove(s._id)}>Remove</button>
-                          ))}
+                        <button className="link-danger" disabled={busy} onClick={() => askRemove(s)}>Remove</button>
                       </td>
                     )}
                   </tr>
@@ -213,6 +220,44 @@ function ParticipantsTab({ day, isAdmin, onChanged, setNotice, onOpenMarks }) {
           </tbody>
         </table>
       </div>
+      {isAdmin && locked && items.length > 0 && (
+        <div className="border-t border-slate-200 bg-slate-50 px-4 py-2.5 text-xs text-slate-500">
+          This internship is completed. Reopen it to remove students.
+        </div>
+      )}
+
+      <ConfirmDialog
+        open={Boolean(confirmRemove)}
+        danger
+        title={confirmRemove ? `Remove ${confirmRemove.name} from this internship?` : ''}
+        confirmLabel="Remove student"
+        busy={busy}
+        confirmDisabled={confirmRemove ? hasResults(confirmRemove) && !removeAck : false}
+        onConfirm={() => remove(confirmRemove)}
+        onCancel={() => setConfirmRemove(null)}
+      >
+        {confirmRemove && (
+          <>
+            <p>
+              The student goes back to the {confirmRemove.attemptHistory?.length ? 'absent list (their earlier attempt is restored)' : 'eligible list'} and
+              can be added to another internship day. Their seat here is freed.
+            </p>
+            {hasResults(confirmRemove) && (
+              <div className="mt-3 rounded-lg border border-red-200 bg-red-50 p-3 text-red-700">
+                <p>
+                  <b>{confirmRemove.name}</b> is already marked present
+                  {ROUNDS.some((r) => confirmRemove.internship[r]?.marks != null) ? ' and has marks' : ''} on this day.
+                  Their attendance, marks and remarks for this day will be deleted.
+                </p>
+                <label className="mt-2 flex items-center gap-2 font-medium">
+                  <input type="checkbox" checked={removeAck} onChange={(e) => setRemoveAck(e.target.checked)} />
+                  I understand, remove them anyway
+                </label>
+              </div>
+            )}
+          </>
+        )}
+      </ConfirmDialog>
     </div>
   );
 }

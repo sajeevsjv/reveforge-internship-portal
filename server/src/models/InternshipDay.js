@@ -16,6 +16,8 @@ const internshipDaySchema = new Schema(
     evaluators: [{ type: Schema.Types.ObjectId, ref: 'User' }],
     status: { type: String, enum: ['planned', 'ongoing', 'completed'], default: 'planned' },
     notes: { type: String, trim: true },
+    // Remarks that apply to every student of the day, shown next to each student's own remarks.
+    commonRemarks: { type: String, trim: true, maxlength: 1000 },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User' },
   },
   { timestamps: true }

@@ -308,8 +308,9 @@ export async function removeParticipant(req, res) {
   const day = await loadDay(req.params.id);
   assertNotCompleted(day);
   const s = await loadParticipant(day, req.params.studentId);
-  if (s.internship.attendance === 'present' || studentHasMarks(s)) {
-    throw new ApiError(409, 'This student already attended. Mark attendance back to pending first.');
+  const force = String(req.query.force) === 'true';
+  if (!force && (s.internship.attendance === 'present' || studentHasMarks(s))) {
+    throw new ApiError(409, `${s.name} already has attendance or marks on this day. Confirm to remove them anyway.`);
   }
   releaseStudent(s);
   await s.save();
@@ -402,6 +403,18 @@ export async function assignFromFile(req, res) {
 }
 
 // ---------------------------------------------------------------- marks
+
+/** Body: { commonRemarks } — remarks for every student of the day (admin or assigned evaluator). */
+export async function saveCommonRemarks(req, res) {
+  const day = await loadDay(req.params.id);
+  if (!canEvaluate(req.user, day)) throw new ApiError(403, 'You are not an evaluator for this internship day');
+  assertNotCompleted(day);
+  const text = clean(req.body?.commonRemarks);
+  if (text && text.length > 1000) throw new ApiError(400, 'Common remarks can be at most 1000 characters');
+  day.commonRemarks = text || undefined;
+  await day.save();
+  res.json({ commonRemarks: day.commonRemarks || '' });
+}
 
 /**
  * Body: { entries: [{ studentId, aptitude?, gd?, hr?, overallRemarks? }] }

@@ -24,6 +24,7 @@ const readAsset = (name) => {
 };
 const LOGO = readAsset('reveforge-logo.png');
 const MARK = readAsset('reveforge-mark.png');
+const LOGO_WHITE = readAsset('reveforge-logo-white.png');
 
 /** Brand gradient (purple → blue → pink) across a box. */
 const brandGradient = (doc, x, y, w) =>
@@ -336,9 +337,17 @@ export function scorecardPdf(res, student) {
       .text(i.percentage != null ? `${i.percentage}%` : 'Incomplete', m.left, y + 14, { width: usableWidth(doc) - 16, align: 'right', lineBreak: false });
     doc.y = y + 60;
 
-    if (i.overallRemarks) {
+    const common = day?.commonRemarks;
+    if (common || i.overallRemarks) {
       sectionTitle(doc, 'Remarks');
-      doc.font('Helvetica').fontSize(10).fillColor(INK).text(safe(i.overallRemarks), m.left, doc.y, { width: usableWidth(doc) });
+      if (i.overallRemarks) {
+        doc.font('Helvetica').fontSize(10).fillColor(INK).text(safe(i.overallRemarks), m.left, doc.y, { width: usableWidth(doc) });
+      }
+      if (common) {
+        if (i.overallRemarks) doc.moveDown(0.4);
+        doc.font('Helvetica-Bold').fontSize(8.5).fillColor(MUTED).text('For all participants: ', m.left, doc.y, { continued: true })
+          .font('Helvetica').fillColor(INK).text(safe(common), { width: usableWidth(doc) });
+      }
     }
     const evaluators = [...new Set(ROUNDS.map((r) => i[r]?.evaluatedBy?.name).filter(Boolean))];
     if (evaluators.length) {
@@ -383,6 +392,11 @@ export function dayResultPdf(res, day, students, summary) {
     ['Avg GD', summary.avgGd ?? '-'],
     ['Avg HR', summary.avgHr ?? '-'],
   ]);
+
+  if (day.commonRemarks) {
+    sectionTitle(doc, 'Common remarks');
+    doc.font('Helvetica').fontSize(9.5).fillColor(INK).text(safe(day.commonRemarks), m.left, doc.y, { width: usableWidth(doc) });
+  }
 
   const present = students.filter((s) => s.internship.attendance === 'present');
   const others = students.filter((s) => s.internship.attendance !== 'present');
@@ -459,5 +473,132 @@ export function studentListPdf(res, students, { filtersText, summary, total, tru
   ], students, { fontSize: 8 });
 
   footers(doc);
+  doc.end();
+}
+
+// ------------------------------------------------------------------ certificate
+
+const DEEP = '#0b0b2e'; // dark navy of the brand artwork
+const DEEP_2 = '#1f1858';
+
+/** Stable, readable certificate number: RF-<yyyymmdd>-<last 6 of the student id>. */
+export const certificateNo = (student) => {
+  const d = student.internship?.day?.date ? new Date(student.internship.day.date) : new Date();
+  const ymd = d.toISOString().slice(0, 10).replace(/-/g, '');
+  return `RF-${ymd}-${String(student._id).slice(-6).toUpperCase()}`;
+};
+
+/**
+ * Certificate of participation for the one-day internship & assessment.
+ * Only for students who attended. `showScore` adds the round marks and overall percentage.
+ */
+export function certificatePdf(res, student, { showScore = true } = {}) {
+  const i = student.internship;
+  const day = i.day;
+  const doc = new PDFDocument({
+    size: 'A4', layout: 'landscape', margin: 0, bufferPages: true,
+    info: { Title: `Certificate - ${student.name}`, Author: env.org.name },
+  });
+  const chunks = [];
+  doc.on('data', (c) => chunks.push(c));
+  doc.on('end', () => {
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="certificate-${fileSlug(student.name)}.pdf"`);
+    res.end(Buffer.concat(chunks));
+  });
+
+  const W = doc.page.width; // 841.89
+  const H = doc.page.height; // 595.28
+  const PANEL = 232;
+
+  // Left brand panel: deep navy gradient, faint mark, white logo.
+  doc.rect(0, 0, PANEL, H).fill(doc.linearGradient(0, 0, 0, H).stop(0, DEEP).stop(0.6, DEEP).stop(1, DEEP_2));
+  if (MARK) doc.save().rect(0, 0, PANEL, H).clip().opacity(0.12).image(MARK, -70, H - 330, { width: 380 }).restore();
+  if (LOGO_WHITE) doc.image(LOGO_WHITE, 34, 52, { width: PANEL - 68 });
+  else doc.font('Helvetica-Bold').fontSize(24).fillColor('#ffffff').text(env.org.name.toLowerCase(), 34, 56);
+  doc.rect(34, 120, 36, 3).fill(brandGradient(doc, 34, 0, 36));
+  doc.font('Helvetica-Bold').fontSize(9).fillColor('#c9c3ff')
+    .text('ONE DAY INTERNSHIP', 34, 136, { characterSpacing: 1.6 })
+    .text('& SKILL ASSESSMENT', 34, 150, { characterSpacing: 1.6 });
+  doc.font('Helvetica').fontSize(8).fillColor('#9a95c9')
+    .text(safe(env.org.tagline), 34, H - 92, { width: PANEL - 60 })
+    .text(env.org.website, 34, H - 62, { width: PANEL - 60 });
+
+  // Thin gradient frame around the white area.
+  doc.rect(PANEL, 0, W - PANEL, 4).fill(brandGradient(doc, PANEL, 0, W - PANEL));
+  doc.rect(PANEL, H - 4, W - PANEL, 4).fill(brandGradient(doc, PANEL, 0, W - PANEL));
+  doc.roundedRect(PANEL + 16, 16, W - PANEL - 32, H - 32, 6).lineWidth(0.6).strokeColor('#e4defc').stroke();
+
+  const x = PANEL + 52;
+  const w = W - x - 52;
+
+  // Certificate number (top right)
+  doc.font('Helvetica').fontSize(7.5).fillColor(MUTED)
+    .text(`CERTIFICATE NO.  ${certificateNo(student)}`, x, 38, { width: w, align: 'right', characterSpacing: 0.6 });
+
+  // Title
+  doc.font('Helvetica-Bold').fontSize(11).fillColor(BRAND).text('CERTIFICATE', x, 70, { characterSpacing: 6 });
+  doc.font('Helvetica-Bold').fontSize(30).fillColor(INK).text('of Participation', x, 86);
+  doc.rect(x, 128, 64, 3).fill(brandGradient(doc, x, 0, 64));
+
+  // Recipient
+  doc.font('Times-Italic').fontSize(14).fillColor(MUTED).text('This is to certify that', x, 152);
+  doc.font('Helvetica-Bold').fontSize(32).fillColor(BRAND_DARK).text(safe(student.name), x, 172, { width: w, height: 40, ellipsis: true });
+  doc.moveTo(x, 216).lineTo(x + w, 216).lineWidth(0.6).strokeColor(LINE).stroke();
+  const who = [courseText(student), student.college?.name].filter(Boolean).join(', ');
+  doc.font('Helvetica').fontSize(10.5).fillColor(INK).text(safe(who), x, 224, { width: w, height: 28, ellipsis: true });
+
+  // Statement
+  const when = day?.date ? new Date(day.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) : '';
+  doc.font('Helvetica').fontSize(11.5).fillColor('#374151').text(
+    `has successfully participated in the One Day Internship & Skill Assessment Program conducted by ${env.org.name} `
+    + `at ${env.org.venue} on ${when}, and was assessed in Aptitude & Logical Reasoning, Group Discussion and HR Interview.`,
+    x, 256, { width: w, lineGap: 3 },
+  );
+
+  // Optional score strip
+  if (showScore && i.percentage != null) {
+    const y = 330;
+    const cells = [
+      ...ROUNDS.map((r) => [ROUND_LABELS[r], `${marksOf(student, r) ?? '-'} / ${day.maxMarks[r]}`]),
+      ['Overall', `${i.percentage}%`],
+    ];
+    const gap = 8;
+    const cw = (w - gap * (cells.length - 1)) / cells.length;
+    cells.forEach(([label, value], k) => {
+      const cx = x + k * (cw + gap);
+      const last = k === cells.length - 1;
+      if (last) doc.roundedRect(cx, y, cw, 46, 8).fill(brandGradient(doc, cx, 0, cw));
+      else doc.roundedRect(cx, y, cw, 46, 8).fill(BRAND_SOFT);
+      doc.font('Helvetica').fontSize(7).fillColor(last ? '#ffffff' : MUTED)
+        .text(label.toUpperCase(), cx + 10, y + 9, { width: cw - 20, height: 9, ellipsis: true, characterSpacing: 0.4 });
+      doc.font('Helvetica-Bold').fontSize(14).fillColor(last ? '#ffffff' : INK).text(value, cx + 10, y + 22, { width: cw - 20, lineBreak: false });
+    });
+  }
+
+  // Seal + signatures
+  const sy = H - 112;
+  const signatory = process.env.ORG_SIGNATORY_NAME ?? 'Rahul Narayanan';
+  const signTitle = process.env.ORG_SIGNATORY_TITLE ?? `Founder & CEO, ${env.org.name}`;
+  const sigW = 170;
+  const line = (lx, name, title) => {
+    doc.moveTo(lx, sy + 30).lineTo(lx + sigW, sy + 30).lineWidth(0.7).strokeColor('#9ca3af').stroke();
+    doc.font('Helvetica-Bold').fontSize(10).fillColor(INK).text(safe(name), lx, sy + 37, { width: sigW, align: 'center' });
+    doc.font('Helvetica').fontSize(8).fillColor(MUTED).text(safe(title), lx, sy + 51, { width: sigW, align: 'center' });
+  };
+  line(x, signatory, signTitle);
+  line(x + w - sigW, 'Program Coordinator', `One Day Internship, ${env.org.name}`);
+
+  const cx = x + w / 2;
+  const cy = sy + 30;
+  doc.circle(cx, cy, 38).fill(brandGradient(doc, cx - 38, 0, 76));
+  doc.circle(cx, cy, 33).lineWidth(1).strokeColor('#ffffff').stroke();
+  if (MARK) {
+    doc.circle(cx, cy, 26).fill('#ffffff');
+    doc.image(MARK, cx - 20, cy - 20, { width: 40 });
+  }
+  doc.font('Helvetica').fontSize(7).fillColor(MUTED)
+    .text(`Issued ${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: TZ })}`, cx - 60, cy + 44, { width: 120, align: 'center' });
+
   doc.end();
 }

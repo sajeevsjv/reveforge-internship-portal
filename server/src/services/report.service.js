@@ -71,7 +71,7 @@ export async function findReportStudents(q, { page = 1, limit = 25 } = {}) {
       .skip((page - 1) * limit)
       .limit(limit)
       .populate('college', 'name')
-      .populate('internship.day', 'title date maxMarks')
+      .populate('internship.day', 'title date maxMarks commonRemarks')
       .lean(),
     Student.countDocuments(filter),
   ]);

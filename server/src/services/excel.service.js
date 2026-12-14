@@ -31,6 +31,7 @@ const scoreColumns = [
   { header: 'Total max', key: 'totalMax', width: 9 },
   { header: 'Percentage', key: 'percentage', width: 10 },
   { header: 'Remarks', key: 'remarks', width: 36 },
+  { header: 'Common remarks', key: 'commonRemarks', width: 36 },
 ];
 
 function row(s) {
@@ -61,6 +62,7 @@ function row(s) {
     totalMax: day ? maxTotal(day) : null,
     percentage: i?.percentage ?? null,
     remarks: i?.overallRemarks || '',
+    commonRemarks: day?.commonRemarks || '',
   };
 }
 

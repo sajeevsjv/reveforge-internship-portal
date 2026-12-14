@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { api, errorMessage } from '../api/client';
@@ -29,6 +29,7 @@ export default function MarksSheet({ day, onSaved, setNotice }) {
   const [search, setSearch] = useState('');
   const [busy, setBusy] = useState(false);
   const [serverErrors, setServerErrors] = useState({});
+  const [openRemarks, setOpenRemarks] = useState(new Set()); // rows with the remarks box open
 
   const students = data || [];
   const dirtyIds = Object.keys(drafts);
@@ -149,6 +150,7 @@ export default function MarksSheet({ day, onSaved, setNotice }) {
       const n = dirtyIds.length;
       setDrafts({});
       setEditing(new Set());
+      setOpenRemarks(new Set());
       await refetch();
       onSaved();
       setNotice({ tone: 'success', text: `Saved ${n} student${n > 1 ? 's' : ''}.` });
@@ -165,7 +167,19 @@ export default function MarksSheet({ day, onSaved, setNotice }) {
   const discard = () => {
     setDrafts({});
     setEditing(new Set());
+    setOpenRemarks(new Set());
     setServerErrors({});
+  };
+
+  const toggleRemarks = (s) => {
+    const next = new Set(openRemarks);
+    if (next.has(s._id)) next.delete(s._id);
+    else {
+      next.add(s._id);
+      if (isLockedRow(s)) setEditing(new Set(editing).add(s._id)); // a fully marked row opens for editing
+      setTimeout(() => document.getElementById(`remarks-${s._id}`)?.focus(), 0);
+    }
+    setOpenRemarks(next);
   };
 
   if (isLoading) return <Spinner />;
@@ -224,6 +238,8 @@ export default function MarksSheet({ day, onSaved, setNotice }) {
         </div>
       )}
 
+      <CommonRemarks day={day} editable={editable} onSaved={onSaved} setNotice={setNotice} />
+
       <div className="card overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full min-w-[1000px]">
@@ -239,7 +255,7 @@ export default function MarksSheet({ day, onSaved, setNotice }) {
                 ))}
                 <th className="th text-right">Total <span className="font-normal normal-case text-slate-400">/ {maxTotal(day)}</span></th>
                 <th className="th text-right">%</th>
-                <th className="th">Remarks</th>
+                <th className="th min-w-[180px]">Remarks</th>
                 {editable && <th className="th w-20" />}
               </tr>
             </thead>
@@ -251,8 +267,12 @@ export default function MarksSheet({ day, onSaved, setNotice }) {
                 const marks = Object.fromEntries(ROUNDS.map((r) => [r, cellError(s, r) ? null : toNum(val(s, r))]));
                 const sc = computeScores(marks, day);
                 const dirty = Boolean(drafts[s._id]);
+                const remarks = val(s, 'overallRemarks');
+                const remarksOpen = openRemarks.has(s._id) && editable && att === 'present';
+                const rowTone = dirty ? 'bg-amber-50/70' : att === 'absent' ? 'bg-slate-50/60 text-slate-400' : '';
                 return (
-                  <tr key={s._id} className={dirty ? 'bg-amber-50/70' : att === 'absent' ? 'bg-slate-50/60 text-slate-400' : ''}>
+                  <Fragment key={s._id}>
+                  <tr className={`${rowTone} ${remarksOpen ? '[&>td]:border-b-0' : ''}`}>
                     <td className="td text-slate-400">{idx + 1}</td>
                     <td className="td">
                       <Link to={`/students/${s._id}`} className="font-medium text-ink hover:text-violet-700">{s.name}</Link>
@@ -311,18 +331,18 @@ export default function MarksSheet({ day, onSaved, setNotice }) {
                     <td className="td text-right font-semibold tabular-nums">{sc.total ?? '—'}</td>
                     <td className="td text-right tabular-nums text-violet-700">{sc.percentage != null ? `${sc.percentage}%` : '—'}</td>
                     <td className="td">
-                      {showInputs ? (
-                        <input
-                          id={`m-${idx}-3`}
-                          className="input min-w-[160px] py-1.5"
-                          placeholder="Optional"
-                          maxLength={500}
-                          value={val(s, 'overallRemarks')}
-                          onChange={(e) => changeMark(s, 'overallRemarks', e.target.value)}
-                          onKeyDown={(e) => onKey(e, idx, 3)}
-                        />
+                      {remarks && !remarksOpen && (
+                        <div className="line-clamp-2 max-w-[260px] text-sm text-slate-600" title={remarks}>{remarks}</div>
+                      )}
+                      {editable && att === 'present' ? (
+                        <button
+                          className={`text-xs font-medium hover:underline ${remarksOpen ? 'text-slate-500' : 'text-violet-700'}`}
+                          onClick={() => toggleRemarks(s)}
+                        >
+                          {remarksOpen ? 'Close remarks' : remarks ? '✎ Edit remarks' : '+ Add remarks'}
+                        </button>
                       ) : (
-                        <span className="text-sm text-slate-600">{val(s, 'overallRemarks') || '—'}</span>
+                        !remarks && <span className="text-sm text-slate-400">—</span>
                       )}
                     </td>
                     {editable && (
@@ -351,6 +371,31 @@ export default function MarksSheet({ day, onSaved, setNotice }) {
                       </td>
                     )}
                   </tr>
+                  {remarksOpen && (
+                    <tr className={rowTone}>
+                      <td />
+                      <td colSpan={editable ? 9 : 8} className="px-4 pb-4 pt-0">
+                        <label htmlFor={`remarks-${s._id}`} className="mb-1 block text-xs font-medium text-slate-500">
+                          Remarks for {s.name} <span className="font-normal text-slate-400">(only for this student)</span>
+                        </label>
+                        <textarea
+                          id={`remarks-${s._id}`}
+                          rows={3}
+                          maxLength={500}
+                          className="input w-full resize-y leading-relaxed"
+                          placeholder="How did this student do? Strengths, areas to improve…"
+                          value={remarks}
+                          onChange={(e) => changeMark(s, 'overallRemarks', e.target.value)}
+                          onKeyDown={(e) => { if (e.key === 'Escape') toggleRemarks(s); }}
+                        />
+                        <div className="mt-1 flex items-center justify-between text-xs text-slate-400">
+                          <span>{remarks.length}/500 · Saved with the other changes when you click Save.</span>
+                          <button className="font-medium text-violet-700 hover:underline" onClick={() => toggleRemarks(s)}>Done</button>
+                        </div>
+                      </td>
+                    </tr>
+                  )}
+                  </Fragment>
                 );
               })}
               {!rows.length && (
@@ -374,5 +419,73 @@ export default function MarksSheet({ day, onSaved, setNotice }) {
         )}
       </div>
     </>
+  );
+}
+
+/** Remarks for everyone on the day, kept apart from each student's own remarks. */
+function CommonRemarks({ day, editable, onSaved, setNotice }) {
+  const saved = day.commonRemarks || '';
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState(saved);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => { if (!open) setText(saved); }, [saved, open]);
+
+  if (!editable && !saved) return null;
+
+  const save = async () => {
+    setBusy(true);
+    try {
+      await api.put(`/days/${day._id}/common-remarks`, { commonRemarks: text });
+      setOpen(false);
+      onSaved();
+      setNotice({ tone: 'success', text: text.trim() ? 'Common remarks saved for everyone on this day.' : 'Common remarks removed.' });
+    } catch (err) {
+      setNotice({ tone: 'error', text: errorMessage(err) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="card mb-4 px-4 py-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <div className="text-sm font-semibold text-ink">Common remarks <span className="font-normal text-slate-500">· for every student on this day</span></div>
+          {!open && (
+            <p className={`mt-1 whitespace-pre-line text-sm ${saved ? 'text-slate-700' : 'text-slate-400'}`}>
+              {saved || 'None yet. Add a note that applies to the whole batch; each student can still have their own remarks.'}
+            </p>
+          )}
+        </div>
+        {editable && !open && (
+          <button className="btn-secondary py-1.5" onClick={() => setOpen(true)}>
+            {saved ? '✎ Edit common remarks' : '+ Add common remarks'}
+          </button>
+        )}
+      </div>
+      {open && (
+        <div className="mt-2">
+          <textarea
+            autoFocus
+            rows={4}
+            maxLength={1000}
+            className="input w-full resize-y leading-relaxed"
+            placeholder="e.g. The batch did well in the aptitude round; group discussion needs more participation."
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+          />
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs text-slate-400">{text.length}/1000 · Shown on every student's scorecard and on the result sheet, next to their own remarks.</span>
+            <div className="flex gap-2">
+              <button className="btn-secondary py-1.5" disabled={busy} onClick={() => { setOpen(false); setText(saved); }}>Cancel</button>
+              <button className="btn-primary py-1.5" disabled={busy || text.trim() === saved.trim()} onClick={save}>
+                {busy ? 'Saving…' : 'Save common remarks'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }

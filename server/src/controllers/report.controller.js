@@ -37,7 +37,7 @@ export async function studentScorecard(req, res) {
   if (!mongoose.isValidObjectId(req.params.id)) throw new ApiError(400, 'Invalid student');
   const student = await Student.findById(req.params.id)
     .populate('college', 'name')
-    .populate('internship.day', 'title date maxMarks')
+    .populate('internship.day', 'title date maxMarks commonRemarks')
     .populate('internship.aptitude.evaluatedBy internship.gd.evaluatedBy internship.hr.evaluatedBy', 'name')
     .lean();
   if (!student) throw new ApiError(404, 'Student not found');
@@ -58,7 +58,7 @@ async function loadDayWithStudents(id) {
   if (!day) throw new ApiError(404, 'Internship day not found');
   const students = await Student.find({ 'internship.day': day._id })
     .populate('college', 'name')
-    .populate('internship.day', 'title date maxMarks')
+    .populate('internship.day', 'title date maxMarks commonRemarks')
     .lean();
   // Highest score first; students without a full score after, by name.
   students.sort((a, b) => (b.internship.percentage ?? -1) - (a.internship.percentage ?? -1) || a.name.localeCompare(b.name));
