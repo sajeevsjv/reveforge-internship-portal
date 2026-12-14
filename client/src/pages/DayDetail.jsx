@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, errorMessage } from '../api/client';
 import { slug, useDownload } from '../components/DownloadDialog';
@@ -58,6 +58,8 @@ function AttendanceButtons({ value, disabled, onChange }) {
 }
 
 function ParticipantsTab({ day, isAdmin, onChanged, setNotice, onOpenMarks }) {
+  const location = useLocation();
+  const backTo = { from: { path: location.pathname + location.search, label: `Back to ${day.title}` } };
   const { data, isLoading } = useQuery({
     queryKey: ['participants', day._id],
     queryFn: () => api.get(`/days/${day._id}/participants`).then((r) => r.data.items),
@@ -172,7 +174,7 @@ function ParticipantsTab({ day, isAdmin, onChanged, setNotice, onOpenMarks }) {
                       <td className="td"><input type="checkbox" checked={selected.has(s._id)} onChange={() => toggle(s._id)} /></td>
                     )}
                     <td className="td">
-                      <Link to={`/students/${s._id}`} className="font-medium text-ink hover:text-violet-700">{s.name}</Link>
+                      <Link to={`/students/${s._id}`} state={backTo} className="font-medium text-ink hover:text-violet-700">{s.name}</Link>
                       <div className="text-xs tabular-nums text-slate-500">{s.phone}</div>
                     </td>
                     <td className="td">
@@ -426,8 +428,11 @@ export default function DayDetail() {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const download = useDownload();
-  const [tab, setTab] = useState(isAdmin ? 'participants' : 'marks');
-  const [marksOpened, setMarksOpened] = useState(!isAdmin);
+  // The tab lives in the URL, so Back from a student's profile returns to the same tab.
+  const [params, setParams] = useSearchParams();
+  const tab = params.get('tab') || (isAdmin ? 'participants' : 'marks');
+  const setTab = (key) => setParams((p) => { const n = new URLSearchParams(p); n.set('tab', key); return n; }, { replace: true });
+  const [marksOpened, setMarksOpened] = useState(!isAdmin || tab === 'marks');
   const openTab = (key) => {
     if (key === 'marks') setMarksOpened(true);
     setTab(key);

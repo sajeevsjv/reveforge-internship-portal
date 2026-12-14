@@ -10,16 +10,16 @@ import { useAuth } from '../context/AuthContext';
 import { formatDay } from '../utils/format';
 
 const TABS = [
+  { key: '', label: 'All' },
   { key: 'upcoming', label: 'Upcoming' },
   { key: 'past', label: 'Past' },
-  { key: '', label: 'All' },
 ];
 
 export default function InternshipDays() {
   const { isAdmin } = useAuth();
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const [when, setWhen] = useState('upcoming');
+  const [when, setWhen] = useState('');
   const [creating, setCreating] = useState(false);
 
   const { data, isLoading } = useQuery({
@@ -71,7 +71,7 @@ export default function InternshipDays() {
         <Spinner />
       ) : !data.items.length ? (
         <div className="card p-10 text-center text-sm text-slate-500">
-          No {when} internship days.{isAdmin && when !== 'past' && ' Create one to start assigning students.'}
+          No {when ? `${when} ` : ''}internship days.{isAdmin && when !== 'past' && ' Create one to start assigning students.'}
         </div>
       ) : (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">

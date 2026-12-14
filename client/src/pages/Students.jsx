@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { api } from '../api/client';
 import PageHeader from '../components/PageHeader';
@@ -15,6 +15,7 @@ import AddStudentDialog from '../components/AddStudentDialog';
 export default function Students() {
   const { isAdmin } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [params, setParams] = useSearchParams();
   const [search, setSearch] = useState(params.get('q') || '');
 
@@ -105,7 +106,7 @@ export default function Students() {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {data.items.map((s) => (
-                  <tr key={s._id} className="cursor-pointer transition hover:bg-violet-50/50" onClick={() => navigate(`/students/${s._id}`)}>
+                  <tr key={s._id} className="cursor-pointer transition hover:bg-violet-50/50" onClick={() => navigate(`/students/${s._id}`, { state: { from: { path: location.pathname + location.search, label: 'Back to students' } } })}>
                     <td className="td">
                       <div className="font-medium text-ink">{s.name}</div>
                       <div className="text-xs tabular-nums text-slate-500">{s.phone}</div>

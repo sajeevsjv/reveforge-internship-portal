@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, errorMessage } from '../api/client';
 import { slug, useDownload } from '../components/DownloadDialog';
@@ -79,6 +79,10 @@ export default function StudentProfile() {
   const { isAdmin } = useAuth();
   const download = useDownload();
   const navigate = useNavigate();
+  const location = useLocation();
+  // Back goes where the user came from (an internship day, a filtered list, reports); default: students.
+  const from = location.state?.from;
+  const back = typeof from?.path === 'string' && from.path.startsWith('/') && from.label ? from : { path: '/students', label: 'Back to students' };
   const qc = useQueryClient();
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -104,7 +108,7 @@ export default function StudentProfile() {
 
   return (
     <>
-      <Link to="/students" className="text-sm text-violet-700 hover:underline">← Back to students</Link>
+      <Link to={back.path} className="text-sm text-violet-700 hover:underline">← {back.label}</Link>
       <div className="mb-6 mt-3 flex flex-wrap items-start justify-between gap-4">
         <div className="flex items-center gap-4">
           <div className="flex h-14 w-14 items-center justify-center rounded-full bg-violet-100 text-xl font-semibold text-violet-700">

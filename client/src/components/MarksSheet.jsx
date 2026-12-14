@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { api, errorMessage } from '../api/client';
 import Spinner from './Spinner';
@@ -16,6 +16,8 @@ const FIELDS = [...ROUNDS, 'overallRemarks'];
  * - One Save button sends every changed row.
  */
 export default function MarksSheet({ day, onSaved, setNotice }) {
+  const location = useLocation();
+  const backTo = { from: { path: location.pathname + location.search, label: `Back to ${day.title}` } };
   const started = toInputDate(day.date) <= todayInput();
   const editable = day.canEvaluate && day.status !== 'completed' && started;
 
@@ -124,14 +126,19 @@ export default function MarksSheet({ day, onSaved, setNotice }) {
     }
   };
 
-  // ---- save: attendance "present" first, then marks, then absent / pending
-  const save = async () => {
+  // ---- save: attendance "present" first, then marks, then absent / pending.
+  // `only` saves just those students (the remarks box), keeping other rows' unsaved changes.
+  const save = async (only) => {
+    const ids = only || dirtyIds;
+    if (!ids.length) return;
     setBusy(true);
     try {
       const present = [];
       const notPresent = [];
       const entries = [];
-      for (const [studentId, d] of Object.entries(drafts)) {
+      for (const studentId of ids) {
+        const d = drafts[studentId];
+        if (!d) continue;
         if (d.attendance === 'present') present.push({ studentId, attendance: 'present' });
         else if (d.attendance) notPresent.push({ studentId, attendance: d.attendance });
         // Drafts only keep fields that differ from what is saved, so a row going absent
@@ -147,13 +154,15 @@ export default function MarksSheet({ day, onSaved, setNotice }) {
       if (entries.length) await api.put(`/days/${day._id}/marks`, { entries });
       if (notPresent.length) await api.patch(`/days/${day._id}/attendance`, { updates: notPresent });
 
-      const n = dirtyIds.length;
-      setDrafts({});
-      setEditing(new Set());
-      setOpenRemarks(new Set());
+      const n = ids.length;
+      const keep = (set) => new Set([...set].filter((id) => !ids.includes(id)));
+      setDrafts((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => !ids.includes(id))));
+      setEditing(keep);
+      setOpenRemarks(keep);
       await refetch();
       onSaved();
-      setNotice({ tone: 'success', text: `Saved ${n} student${n > 1 ? 's' : ''}.` });
+      const one = only && students.find((x) => x._id === only[0]);
+      setNotice({ tone: 'success', text: one ? `Saved ${one.name}.` : `Saved ${n} student${n > 1 ? 's' : ''}.` });
     } catch (err) {
       const problems = err?.response?.data?.details?.problems || [];
       setServerErrors(Object.fromEntries(problems.filter((p) => p.field).map((p) => [`${p.studentId}:${p.field}`, p.message])));
@@ -203,7 +212,7 @@ export default function MarksSheet({ day, onSaved, setNotice }) {
           {editable && (
             <div className="flex items-center gap-3">
               {dirtyIds.length > 0 && <button className="text-sm text-slate-500 hover:underline" onClick={discard}>Discard</button>}
-              <button className="btn-primary" disabled={!dirtyIds.length || hasErrors || busy} onClick={save}>
+              <button className="btn-primary" disabled={!dirtyIds.length || hasErrors || busy} onClick={() => save()}>
                 {busy ? 'Saving…' : dirtyIds.length ? `Save ${dirtyIds.length} change${dirtyIds.length > 1 ? 's' : ''}` : 'All saved ✓'}
               </button>
             </div>
@@ -275,7 +284,7 @@ export default function MarksSheet({ day, onSaved, setNotice }) {
                   <tr className={`${rowTone} ${remarksOpen ? '[&>td]:border-b-0' : ''}`}>
                     <td className="td text-slate-400">{idx + 1}</td>
                     <td className="td">
-                      <Link to={`/students/${s._id}`} className="font-medium text-ink hover:text-violet-700">{s.name}</Link>
+                      <Link to={`/students/${s._id}`} state={backTo} className="font-medium text-ink hover:text-violet-700">{s.name}</Link>
                       <div className="max-w-[240px] truncate text-xs text-slate-500" title={s.college?.name}>
                         {s.course}{s.college?.name && ` · ${s.college.name}`}
                       </div>
@@ -388,9 +397,20 @@ export default function MarksSheet({ day, onSaved, setNotice }) {
                           onChange={(e) => changeMark(s, 'overallRemarks', e.target.value)}
                           onKeyDown={(e) => { if (e.key === 'Escape') toggleRemarks(s); }}
                         />
-                        <div className="mt-1 flex items-center justify-between text-xs text-slate-400">
-                          <span>{remarks.length}/500 · Saved with the other changes when you click Save.</span>
-                          <button className="font-medium text-violet-700 hover:underline" onClick={() => toggleRemarks(s)}>Done</button>
+                        <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs text-slate-400">
+                            {remarks.length}/500{dirty && ' · Saves this student’s marks and attendance changes too'}
+                          </span>
+                          <div className="flex gap-2">
+                            <button className="btn-secondary py-1.5" disabled={busy} onClick={() => toggleRemarks(s)}>Close</button>
+                            <button
+                              className="btn-primary py-1.5"
+                              disabled={!dirty || busy || ROUNDS.some((r) => cellError(s, r))}
+                              onClick={() => save([s._id])}
+                            >
+                              {busy ? 'Saving…' : 'Save remarks'}
+                            </button>
+                          </div>
                         </div>
                       </td>
                     </tr>

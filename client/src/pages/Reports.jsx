@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { api } from '../api/client';
 import { useDownload } from '../components/DownloadDialog';
@@ -26,6 +26,7 @@ function Stat({ label, value, hint, tone = 'text-ink' }) {
 
 export default function Reports() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [params, setParams] = useSearchParams();
   const [search, setSearch] = useState(params.get('q') || '');
 
@@ -189,7 +190,7 @@ export default function Reports() {
                   const i = st.internship;
                   const day = i?.day;
                   return (
-                    <tr key={st._id} className="cursor-pointer transition hover:bg-violet-50/50" onClick={() => navigate(`/students/${st._id}`)}>
+                    <tr key={st._id} className="cursor-pointer transition hover:bg-violet-50/50" onClick={() => navigate(`/students/${st._id}`, { state: { from: { path: location.pathname + location.search, label: 'Back to reports' } } })}>
                       <td className="td">
                         <div className="font-medium text-ink">{st.name}</div>
                         <div className="text-xs tabular-nums text-slate-500">{st.phone}</div>
