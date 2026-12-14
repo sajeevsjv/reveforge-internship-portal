@@ -164,7 +164,7 @@ function DayCard({ label, day, current = false }) {
 export default function Dashboard() {
   const navigate = useNavigate();
   const { data, isLoading } = useQuery({ queryKey: ['dashboard'], queryFn: () => api.get('/stats/dashboard').then((r) => r.data) });
-  if (isLoading) return <Spinner />;
+  if (isLoading) return <Spinner page />;
   if (!data) return null;
 
   const values = { total: data.total, ...data.status };

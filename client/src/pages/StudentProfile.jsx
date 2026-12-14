@@ -95,7 +95,7 @@ export default function StudentProfile() {
     },
   });
 
-  if (isLoading) return <Spinner />;
+  if (isLoading) return <Spinner page />;
   if (error) return <div className="card p-6 text-red-700">{errorMessage(error)}</div>;
 
   const i = s.internship;

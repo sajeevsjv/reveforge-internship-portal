@@ -445,7 +445,7 @@ export default function DayDetail() {
     ['day', 'participants', 'candidates', 'days', 'students', 'dashboard', 'student'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
   };
 
-  if (isLoading) return <Spinner />;
+  if (isLoading) return <Spinner page />;
   if (error) return <div className="card p-6 text-red-700">{errorMessage(error)}</div>;
 
   const c = day.counts;

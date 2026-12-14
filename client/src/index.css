@@ -55,3 +55,21 @@
   .bg-brand-gradient { background-image: linear-gradient(135deg, #7846fb 0%, #856ff6 45%, #f47aa2 100%); }
   .text-brand-gradient { @apply bg-clip-text text-transparent; background-image: linear-gradient(90deg, #7846fb, #94acff 50%, #f47aa2); }
 }
+
+/* Full-page loader (BrandLoader, and the boot loader in index.html): the mark draws, then fills. */
+.rf-draw path {
+  stroke-width: 10;
+  stroke-linejoin: round;
+  stroke-dasharray: 100;
+  animation: rf-draw 2.4s ease-in-out infinite;
+}
+.rf-draw path + path { animation-delay: 0.25s; }
+@keyframes rf-draw {
+  0% { stroke-dashoffset: 100; fill-opacity: 0; stroke-opacity: 1; }
+  50% { stroke-dashoffset: 0; fill-opacity: 0; stroke-opacity: 1; }
+  70%, 88% { stroke-dashoffset: 0; fill-opacity: 1; stroke-opacity: 0; }
+  100% { stroke-dashoffset: 0; fill-opacity: 0; stroke-opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rf-draw path { animation: none; stroke-opacity: 0; fill-opacity: 1; }
+}
