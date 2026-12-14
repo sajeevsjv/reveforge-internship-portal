@@ -221,46 +221,6 @@ function statBoxes(doc, stats) {
   doc.x = m.left;
 }
 
-/** "About Reveforge" panel: who we are, what the assessment means, how to reach us. */
-function aboutPanel(doc) {
-  const m = doc.page.margins;
-  const w = usableWidth(doc);
-  const colW = (w - 44) / 2;
-  const left = [
-    ['ABOUT ' + env.org.name.toUpperCase(), env.org.about],
-    ['PROGRAMS', env.org.programs],
-  ].filter(([, t]) => t);
-  const right = [
-    ['ABOUT THIS ASSESSMENT', "The one-day internship measures a student's current level in aptitude & logical reasoning, "
-      + 'group discussion and an HR interview. It is not a pass/fail test: the scores show strengths and what to work on next.'],
-    ['CONTACT', [env.org.website, env.org.email, env.org.phone].filter(Boolean).join('\n')],
-  ].filter(([, t]) => t);
-  const blockH = (items) => items.reduce((h, [, t]) => h + 12 + doc.font('Helvetica').fontSize(8.5).heightOfString(safe(t), { width: colW }) + 8, 0);
-  const h = Math.max(blockH(left), blockH(right)) + 30 + (env.org.tagline ? 14 : 0);
-
-  // Sits at the bottom of the page, just above the signature; moves to a new page if the content is too long.
-  const bottomY = () => doc.page.height - m.bottom - 54 - h;
-  if (doc.y + 14 > bottomY()) doc.addPage();
-  const y = bottomY();
-  doc.roundedRect(m.left, y, w, h, 10).fill(BRAND_SOFT);
-  doc.rect(m.left, y + 12, 3, h - 24).fill(brandGradient(doc, m.left, 0, 3));
-  const draw = (items, x) => {
-    let cy = y + 14;
-    for (const [label, text] of items) {
-      doc.font('Helvetica-Bold').fontSize(7.5).fillColor(BRAND_DARK).text(label, x, cy, { width: colW, characterSpacing: 0.8 });
-      doc.font('Helvetica').fontSize(8.5).fillColor(INK).text(safe(text), x, cy + 11, { width: colW, lineGap: 1 });
-      cy = doc.y + 8;
-    }
-  };
-  draw(left, m.left + 16);
-  draw(right, m.left + 28 + colW);
-  if (env.org.tagline) {
-    doc.font('Helvetica-BoldOblique').fontSize(9).fillColor(BRAND).text(safe(env.org.tagline), m.left + 16, y + h - 20, { width: w - 32, lineBreak: false });
-  }
-  doc.y = y + h;
-  doc.x = m.left;
-}
-
 const marksOf = (s, r) => s.internship?.[r]?.marks;
 // Skip the department when the course name already contains it ("B.Sc Computer Science" + "Computer Science").
 const courseText = (s) => (s.department && !String(s.course).toLowerCase().includes(s.department.toLowerCase()) ? `${s.course} / ${s.department}` : s.course);
@@ -355,8 +315,6 @@ export function scorecardPdf(res, student) {
       doc.font('Helvetica').fontSize(8.5).fillColor(MUTED).text(`Evaluated by: ${evaluators.join(', ')}`, m.left, doc.y);
     }
   }
-
-  aboutPanel(doc);
 
   // Signature line
   ensureSpace(doc, 42);
