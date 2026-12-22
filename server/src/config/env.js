@@ -23,7 +23,8 @@ export const env = {
   // AI remarks (Google Gemini). Without a key the feature is hidden.
   gemini: {
     apiKey: process.env.GEMINI_API_KEY || '',
-    model: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
+    // Optional: pin a model. Empty = pick automatically from the models the key can use.
+    model: process.env.GEMINI_MODEL || '',
   },
   org: {
     name: process.env.ORG_NAME || 'Reveforge',

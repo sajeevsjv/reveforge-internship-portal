@@ -9,6 +9,97 @@ const ROUNDS = [
 
 export const aiEnabled = () => Boolean(env.gemini.apiKey);
 
+// ------------------------------------------------------------------ which model, which endpoint
+
+const GEMINI_API = 'https://generativelanguage.googleapis.com/v1beta';
+// Keys from Vertex AI express mode work on this endpoint instead.
+const VERTEX_EXPRESS = 'https://aiplatform.googleapis.com/v1/publishers/google/models';
+// Tried on Vertex AI express mode, where models can't be listed with a key.
+const VERTEX_FALLBACKS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash-001'];
+
+const headers = () => ({ 'Content-Type': 'application/json', 'x-goog-api-key': env.gemini.apiKey });
+
+/** Higher = better for short text: a stable "flash" model of the newest version. */
+function modelScore(name) {
+  const n = name.toLowerCase();
+  const version = Number((n.match(/gemini-(\d+(?:\.\d+)?)/) || [])[1] || 0);
+  let score = version * 10;
+  if (n.includes('flash') && !n.includes('lite')) score += 5;
+  else if (n.includes('flash-lite')) score += 3;
+  else if (n.includes('pro')) score += 1;
+  if (/preview|exp|experimental/.test(n)) score -= 4;
+  return score;
+}
+
+/** Models the key can use on the Gemini API, best first; null if the key isn't a Gemini API key. */
+async function listGeminiModels() {
+  const res = await fetch(`${GEMINI_API}/models?pageSize=1000`, { headers: headers(), signal: AbortSignal.timeout(15_000) });
+  if (!res.ok) {
+    const detail = await res.json().catch(() => ({}));
+    console.error('Gemini list models failed', res.status, detail?.error?.status, detail?.error?.message);
+    return null;
+  }
+  const { models = [] } = await res.json();
+  return models
+    .filter((m) => (m.supportedGenerationMethods || []).includes('generateContent'))
+    .map((m) => String(m.name).replace(/^models\//, ''))
+    .filter((n) => n.startsWith('gemini') && !/tts|image|audio|live|embed|vision|thinking|robotics|computer/.test(n))
+    .sort((a, b) => modelScore(b) - modelScore(a));
+}
+
+/** [{ url, model }] to try in order. */
+async function candidates() {
+  const pinned = env.gemini.model;
+  const out = [];
+  const listed = await listGeminiModels().catch(() => null);
+  if (pinned) out.push({ url: `${GEMINI_API}/models/${encodeURIComponent(pinned)}:generateContent`, model: pinned });
+  for (const m of (listed || []).slice(0, 3)) {
+    if (m !== pinned) out.push({ url: `${GEMINI_API}/models/${encodeURIComponent(m)}:generateContent`, model: m });
+  }
+  if (!listed || !listed.length) {
+    for (const m of [pinned, ...VERTEX_FALLBACKS].filter(Boolean)) {
+      out.push({ url: `${VERTEX_EXPRESS}/${encodeURIComponent(m)}:generateContent`, model: m, vertex: true });
+    }
+  }
+  return out;
+}
+
+let working = null; // the endpoint that answered last time
+
+async function callGemini(body) {
+  const list = working ? [working] : await candidates();
+  const tried = [];
+  let lastStatus = 0;
+  for (const target of list) {
+    let res;
+    try {
+      res = await fetch(target.url, { method: 'POST', headers: headers(), body: JSON.stringify(body), signal: AbortSignal.timeout(45_000) });
+    } catch (err) {
+      throw new ApiError(502, err?.name === 'TimeoutError' ? 'The AI took too long to answer. Try fewer students at once.' : 'Could not reach the AI service. Try again.');
+    }
+    if (res.ok) {
+      if (working !== target) console.log(`AI remarks: using ${target.model}${target.vertex ? ' (Vertex AI express)' : ''}`);
+      working = target;
+      return res.json();
+    }
+    const detail = await res.json().catch(() => ({}));
+    console.error('Gemini error', target.model, res.status, detail?.error?.status, detail?.error?.message);
+    lastStatus = res.status;
+    tried.push(target.model + (target.vertex ? ' (Vertex)' : ''));
+    if (res.status === 429) throw new ApiError(429, 'The AI usage limit was reached. Wait a minute and try again.');
+    if (![400, 401, 403, 404].includes(res.status)) throw new ApiError(502, 'The AI service had a problem. Try again in a moment.');
+    // 400/401/403/404: wrong endpoint or model for this key: try the next one.
+  }
+  if (working) {
+    working = null; // the model that used to work is gone: look again next time
+    return callGemini(body);
+  }
+  if (lastStatus === 404) {
+    throw new ApiError(502, `No usable AI model was found for this key (tried ${tried.join(', ')}). Set GEMINI_MODEL to a model your key can use.`);
+  }
+  throw new ApiError(502, 'The AI service refused the request: check that GEMINI_API_KEY is a valid Gemini API key.');
+}
+
 const INSTRUCTIONS = `You write short evaluator remarks for a one-day assessment internship run by ${env.org.name}, an IT training institute in Kerala, India.
 Students are college students. The assessment measures their current level in three rounds; there is NO pass or fail and no grade.
 For each student you get the marks per round and the maximum for each round.
@@ -54,30 +145,7 @@ export async function generateRemarks(items, maxMarks, { commonRemarks } = {}) {
     },
   };
 
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(env.gemini.model)}:generateContent`;
-  let res;
-  try {
-    res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.gemini.apiKey },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(45_000),
-    });
-  } catch (err) {
-    throw new ApiError(502, err?.name === 'TimeoutError' ? 'The AI took too long to answer. Try fewer students at once.' : 'Could not reach the AI service. Try again.');
-  }
-  if (!res.ok) {
-    const detail = await res.json().catch(() => ({}));
-    console.error('Gemini error', res.status, detail?.error?.status, detail?.error?.message);
-    if (res.status === 400 || res.status === 401 || res.status === 403) {
-      throw new ApiError(502, 'The AI service refused the request: check that GEMINI_API_KEY is a valid Gemini API key.');
-    }
-    if (res.status === 404) throw new ApiError(502, `The AI model "${env.gemini.model}" was not found: set GEMINI_MODEL to an available model.`);
-    if (res.status === 429) throw new ApiError(429, 'The AI usage limit was reached. Wait a minute and try again.');
-    throw new ApiError(502, 'The AI service had a problem. Try again in a moment.');
-  }
-
-  const data = await res.json();
+  const data = await callGemini(body);
   const text = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
   let rows;
   try {
