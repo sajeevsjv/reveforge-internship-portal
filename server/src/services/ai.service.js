@@ -191,9 +191,18 @@ async function callGemini(body) {
 const INSTRUCTIONS = `You write short evaluator remarks for a one-day assessment internship run by ${env.org.name}, an IT training institute in Kerala, India.
 Students are college students. The assessment measures their current level in three rounds; there is NO pass or fail and no grade.
 For each student you get the marks per round and the maximum for each round.
-Write 2 or 3 sentences (under 320 characters) per student, in plain professional English, addressed about the student in the third person ("The student ...", "Shows ...").
-- Name the strongest round and what it suggests, then the weakest round and one concrete way to improve it.
-- Be honest but encouraging. Never say pass, fail, grade, rank, or compare with other students.
+Write each remark the way a caring, experienced teacher speaks to a student: warm, direct and personal.
+- Write 3 or 4 sentences (under 450 characters) per student, in simple English, speaking to the student in the second person.
+- The remark MUST start with the word "You" (for example "You showed ...", "You have ...", "You did ...").
+- First appreciate the strongest round and what it says about them.
+- Then name the weakest round and give 1 or 2 specific, practical steps they can start this week, matched to that round:
+  - Aptitude & Logical reasoning: e.g. solve 10-15 timed aptitude questions daily (percentages, ratios, time and work, number series), revise shortcuts, practise puzzles and seating arrangements, take a weekly mock test and review the mistakes.
+  - Group Discussion: e.g. read the news or an editorial daily and summarise it aloud in 2 minutes, practise GDs with friends on current topics, open with a clear point, back it with an example, and listen and build on others' points.
+  - HR Interview: e.g. prepare and rehearse answers to "Tell me about yourself", strengths, weaknesses and goals, use the STAR method with real examples from projects, record mock interviews to improve eye contact, posture and clarity.
+  Pick and phrase these naturally; do not copy the list word for word.
+- If all rounds are strong, suggest how to go further (harder practice, leading discussions, building projects to talk about).
+- End with a short line of encouragement or belief in them.
+- Be honest but kind. Never say pass, fail, grade, rank, or compare with other students.
 - Base everything only on the marks given; do not invent facts, names, courses or behaviour.
 - Vary the wording between students.
 Round with no marks: say it was not assessed only if relevant.
@@ -221,7 +230,7 @@ export async function generateRemarks(items, maxMarks, { commonRemarks } = {}) {
     contents: [{ role: 'user', parts: [{ text: `${lines.join('\n')}${context}` }] }],
     generationConfig: {
       temperature: 0.8,
-      maxOutputTokens: 200 * items.length + 200,
+      maxOutputTokens: 260 * items.length + 200,
       responseMimeType: 'application/json',
       responseSchema: {
         type: 'ARRAY',
