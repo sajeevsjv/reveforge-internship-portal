@@ -32,7 +32,10 @@ export default function MarksSheet({ day, onSaved, setNotice }) {
   const [search, setSearch] = useState('');
   const [busy, setBusy] = useState(false);
   const [serverErrors, setServerErrors] = useState({});
-  const [openRemarks, setOpenRemarks] = useState(new Set()); // rows with the remarks box open
+  const [openRemarks, setOpenRemarks] = useState(new Set()); // rows with the remarks panel open
+  const [remarksEdit, setRemarksEdit] = useState({}); // id -> text before editing (panel in edit mode)
+  const [aiWritten, setAiWritten] = useState(new Set()); // remarks the AI wrote in this session
+  const [deleteRemarks, setDeleteRemarks] = useState(null); // student whose remarks to delete
 
   const students = data || [];
   const dirtyIds = Object.keys(drafts);
@@ -160,6 +163,7 @@ export default function MarksSheet({ day, onSaved, setNotice }) {
       setDrafts((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => !ids.includes(id))));
       setEditing(keep);
       setOpenRemarks(keep);
+      setRemarksEdit((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => !ids.includes(id))));
       await refetch();
       onSaved();
       const one = only && students.find((x) => x._id === only[0]);
@@ -178,6 +182,7 @@ export default function MarksSheet({ day, onSaved, setNotice }) {
     setDrafts({});
     setEditing(new Set());
     setOpenRemarks(new Set());
+    setRemarksEdit({});
     setServerErrors({});
   };
 
@@ -206,14 +211,23 @@ export default function MarksSheet({ day, onSaved, setNotice }) {
       Object.keys(remarks).forEach((id) => next.add(id)); // fully marked rows open so the new text shows as unsaved
       return next;
     });
+    setAiWritten((prev) => new Set([...prev, ...Object.keys(remarks)]));
   };
 
+  const [aiProgress, setAiProgress] = useState(null); // { done, total } while writing for many
   const suggest = async (list, key) => {
     setAiBusy(key);
+    const data = { remarks: {}, missing: 0 };
     try {
       const items = list.map((s) => ({ studentId: s._id, ...marksOf(s) }));
-      const { data } = await api.post(`/days/${day._id}/ai-remarks`, { items });
-      applyRemarks(data.remarks);
+      // A few students per request, so each one answers quickly; remarks appear as they arrive.
+      for (let i = 0; i < items.length; i += 12) {
+        if (items.length > 12) setAiProgress({ done: i, total: items.length });
+        const { data: part } = await api.post(`/days/${day._id}/ai-remarks`, { items: items.slice(i, i + 12) });
+        applyRemarks(part.remarks);
+        Object.assign(data.remarks, part.remarks);
+        data.missing += part.missing || 0;
+      }
       const n = Object.keys(data.remarks).length;
       if (key === 'all') {
         setNotice({
@@ -226,21 +240,67 @@ export default function MarksSheet({ day, onSaved, setNotice }) {
         setNotice({ tone: 'warn', text: 'The AI did not return a remark. Try again.' });
       }
     } catch (err) {
-      setNotice({ tone: 'error', text: errorMessage(err) });
+      const got = Object.keys(data.remarks).length;
+      setNotice({ tone: 'error', text: got ? `${errorMessage(err)} Remarks were written for ${got} student${got > 1 ? 's' : ''} before that: review and save them.` : errorMessage(err) });
     } finally {
       setAiBusy(null);
+      setAiProgress(null);
     }
   };
 
-  const toggleRemarks = (s) => {
-    const next = new Set(openRemarks);
-    if (next.has(s._id)) next.delete(s._id);
-    else {
-      next.add(s._id);
-      if (isLockedRow(s)) setEditing(new Set(editing).add(s._id)); // a fully marked row opens for editing
-      setTimeout(() => document.getElementById(`remarks-${s._id}`)?.focus(), 0);
+  // ---- remarks panel: View (read, then Edit / Delete) or Edit (textarea)
+  const without = (obj, id) => Object.fromEntries(Object.entries(obj).filter(([k]) => k !== id));
+  const closeRemarks = (s) => {
+    setOpenRemarks((prev) => { const n = new Set(prev); n.delete(s._id); return n; });
+    setRemarksEdit((prev) => without(prev, s._id));
+  };
+  const startEdit = (s) => {
+    setOpenRemarks((prev) => new Set(prev).add(s._id));
+    setRemarksEdit((prev) => ({ ...prev, [s._id]: val(s, 'overallRemarks') }));
+    if (isLockedRow(s)) setEditing(new Set(editing).add(s._id)); // a fully marked row opens for editing
+    setTimeout(() => document.getElementById(`remarks-${s._id}`)?.focus(), 0);
+  };
+  const openView = (s) => {
+    setOpenRemarks((prev) => new Set(prev).add(s._id));
+    setRemarksEdit((prev) => without(prev, s._id));
+  };
+  /** Cancel: put back the text from before Edit, then back to View (or closed if there is none). */
+  const cancelEdit = (s) => {
+    const before = remarksEdit[s._id] ?? '';
+    changeMark(s, 'overallRemarks', before);
+    if (before.trim()) openView(s);
+    else closeRemarks(s);
+  };
+  const remarksUnsaved = (s) => drafts[s._id]?.overallRemarks !== undefined;
+
+  /** Delete: saved remarks are removed right away; an unsaved (e.g. AI) text is just dropped. */
+  const confirmDeleteRemarks = async () => {
+    const s = deleteRemarks;
+    const wasSaved = Boolean(savedVal(s, 'overallRemarks'));
+    setBusy(true);
+    try {
+      if (wasSaved) await api.put(`/days/${day._id}/marks`, { entries: [{ studentId: s._id, overallRemarks: '' }] });
+      setDrafts((prev) => {
+        const row = { ...prev[s._id] };
+        delete row.overallRemarks;
+        const next = { ...prev };
+        if (Object.keys(row).length) next[s._id] = row;
+        else delete next[s._id];
+        return next;
+      });
+      setAiWritten((prev) => { const n = new Set(prev); n.delete(s._id); return n; });
+      closeRemarks(s);
+      if (wasSaved) {
+        await refetch();
+        onSaved();
+      }
+      setNotice({ tone: 'success', text: `Remarks deleted for ${s.name}.` });
+    } catch (err) {
+      setNotice({ tone: 'error', text: errorMessage(err) });
+    } finally {
+      setBusy(false);
+      setDeleteRemarks(null);
     }
-    setOpenRemarks(next);
   };
 
   if (isLoading) return <Spinner />;
@@ -271,7 +331,7 @@ export default function MarksSheet({ day, onSaved, setNotice }) {
                   onClick={() => setAiConfirm(true)}
                 >
                   <SparkIcon />
-                  {aiBusy === 'all' ? 'Writing remarks…' : `AI remarks${aiCandidates.length ? ` (${aiCandidates.length})` : ''}`}
+                  {aiBusy === 'all' ? (aiProgress ? `Writing… ${aiProgress.done}/${aiProgress.total}` : 'Writing remarks…') : `AI remarks${aiCandidates.length ? ` (${aiCandidates.length})` : ''}`}
                 </button>
               )}
               {dirtyIds.length > 0 && <button className="text-sm text-slate-500 hover:underline" onClick={discard}>Discard</button>}
@@ -340,7 +400,10 @@ export default function MarksSheet({ day, onSaved, setNotice }) {
                 const sc = computeScores(marks, day);
                 const dirty = Boolean(drafts[s._id]);
                 const remarks = val(s, 'overallRemarks');
-                const remarksOpen = openRemarks.has(s._id) && editable && att === 'present';
+                const canEditRemarks = editable && att === 'present';
+                const remarksOpen = openRemarks.has(s._id) && (canEditRemarks || Boolean(remarks));
+                const remarksEditing = remarksOpen && canEditRemarks && s._id in remarksEdit;
+                const unsavedRemarks = remarksUnsaved(s);
                 const rowTone = dirty ? 'bg-amber-50/70' : att === 'absent' ? 'bg-slate-50/60 text-slate-400' : '';
                 return (
                   <Fragment key={s._id}>
@@ -403,18 +466,29 @@ export default function MarksSheet({ day, onSaved, setNotice }) {
                     <td className="td text-right font-semibold tabular-nums">{sc.total ?? '—'}</td>
                     <td className="td text-right tabular-nums text-violet-700">{sc.percentage != null ? `${sc.percentage}%` : '—'}</td>
                     <td className="td">
-                      {remarks && !remarksOpen && (
-                        <div className="line-clamp-2 max-w-[260px] text-sm text-slate-600" title={remarks}>{remarks}</div>
-                      )}
-                      {editable && att === 'present' ? (
+                      {remarks ? (
+                        <div className="max-w-[260px]">
+                          {!remarksOpen && <div className="line-clamp-2 text-sm text-slate-600">{remarks}</div>}
+                          <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                            <button
+                              className={`text-xs font-medium hover:underline ${remarksOpen ? 'text-slate-500' : 'text-violet-700'}`}
+                              aria-expanded={remarksOpen}
+                              onClick={() => (remarksOpen ? closeRemarks(s) : openView(s))}
+                            >
+                              {remarksOpen ? 'Hide remarks' : 'View remarks'}
+                            </button>
+                            <RemarkTags ai={aiWritten.has(s._id) && unsavedRemarks} unsaved={unsavedRemarks} />
+                          </div>
+                        </div>
+                      ) : canEditRemarks ? (
                         <button
                           className={`text-xs font-medium hover:underline ${remarksOpen ? 'text-slate-500' : 'text-violet-700'}`}
-                          onClick={() => toggleRemarks(s)}
+                          onClick={() => (remarksOpen ? cancelEdit(s) : startEdit(s))}
                         >
-                          {remarksOpen ? 'Close remarks' : remarks ? '✎ Edit remarks' : '+ Add remarks'}
+                          {remarksOpen ? 'Cancel' : '+ Add remarks'}
                         </button>
                       ) : (
-                        !remarks && <span className="text-sm text-slate-400">—</span>
+                        <span className="text-sm text-slate-400">—</span>
                       )}
                     </td>
                     {editable && (
@@ -447,45 +521,83 @@ export default function MarksSheet({ day, onSaved, setNotice }) {
                     <tr className={rowTone}>
                       <td />
                       <td colSpan={editable ? 9 : 8} className="px-4 pb-4 pt-0">
-                        <label htmlFor={`remarks-${s._id}`} className="mb-1 block text-xs font-medium text-slate-500">
-                          Remarks for {s.name} <span className="font-normal text-slate-400">(only for this student)</span>
-                        </label>
-                        <textarea
-                          id={`remarks-${s._id}`}
-                          rows={3}
-                          maxLength={500}
-                          className="input w-full resize-y leading-relaxed"
-                          placeholder="How did this student do? Strengths, areas to improve…"
-                          value={remarks}
-                          onChange={(e) => changeMark(s, 'overallRemarks', e.target.value)}
-                          onKeyDown={(e) => { if (e.key === 'Escape') toggleRemarks(s); }}
-                        />
-                        <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-xs text-slate-400">
-                            {remarks.length}/500{dirty && ' · Saves this student’s marks and attendance changes too'}
-                          </span>
-                          <div className="flex gap-2">
-                            {day.aiRemarks && (
-                              <button
-                                className="btn-secondary py-1.5"
-                                disabled={!hasAnyMark(s) || Boolean(aiBusy) || busy}
-                                title={hasAnyMark(s) ? 'Write remarks from this student’s marks' : 'Enter marks first'}
-                                onClick={() => suggest([s], s._id)}
-                              >
-                                <SparkIcon />
-                                {aiBusy === s._id ? 'Writing…' : remarks ? 'Rewrite with AI' : 'Write with AI'}
-                              </button>
-                            )}
-                            <button className="btn-secondary py-1.5" disabled={busy} onClick={() => toggleRemarks(s)}>Close</button>
-                            <button
-                              className="btn-primary py-1.5"
-                              disabled={!dirty || busy || ROUNDS.some((r) => cellError(s, r))}
-                              onClick={() => save([s._id])}
-                            >
-                              {busy ? 'Saving…' : 'Save remarks'}
-                            </button>
+                        {remarksEditing ? (
+                          <div className="rounded-lg border border-violet-200 bg-white p-3">
+                            <div className="mb-1.5 flex flex-wrap items-center gap-2">
+                              <label htmlFor={`remarks-${s._id}`} className="text-xs font-medium text-slate-600">
+                                {remarksEdit[s._id] ? 'Edit remarks' : 'Add remarks'} for {s.name}
+                              </label>
+                              <RemarkTags ai={aiWritten.has(s._id) && unsavedRemarks} unsaved={unsavedRemarks} />
+                            </div>
+                            <textarea
+                              id={`remarks-${s._id}`}
+                              rows={3}
+                              maxLength={500}
+                              className="input w-full resize-y leading-relaxed"
+                              placeholder="How did this student do? Strengths, areas to improve…"
+                              value={remarks}
+                              onChange={(e) => changeMark(s, 'overallRemarks', e.target.value)}
+                              onKeyDown={(e) => { if (e.key === 'Escape') cancelEdit(s); }}
+                            />
+                            <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-xs text-slate-400">
+                                {remarks.length}/500{dirty && ' · Saving also saves this student’s marks and attendance changes'}
+                              </span>
+                              <div className="flex flex-wrap gap-2">
+                                {day.aiRemarks && (
+                                  <button
+                                    className="btn-secondary py-1.5"
+                                    disabled={!hasAnyMark(s) || Boolean(aiBusy) || busy}
+                                    title={hasAnyMark(s) ? 'Write remarks from this student’s marks' : 'Enter marks first'}
+                                    onClick={() => suggest([s], s._id)}
+                                  >
+                                    <SparkIcon />
+                                    {aiBusy === s._id ? 'Writing…' : remarks ? 'Rewrite with AI' : 'Write with AI'}
+                                  </button>
+                                )}
+                                <button className="btn-secondary py-1.5" disabled={busy} onClick={() => cancelEdit(s)}>Cancel</button>
+                                <button
+                                  className="btn-primary py-1.5"
+                                  disabled={!dirty || busy || ROUNDS.some((r) => cellError(s, r))}
+                                  onClick={() => save([s._id])}
+                                >
+                                  {busy ? 'Saving…' : 'Save remarks'}
+                                </button>
+                              </div>
+                            </div>
                           </div>
-                        </div>
+                        ) : (
+                          <div className={`rounded-lg border p-3 ${unsavedRemarks ? 'border-amber-200 bg-amber-50/60' : 'border-slate-200 bg-white'}`}>
+                            <div className="mb-1.5 flex flex-wrap items-center gap-2">
+                              <span className="text-xs font-medium text-slate-600">Remarks for {s.name}</span>
+                              <RemarkTags ai={aiWritten.has(s._id) && unsavedRemarks} unsaved={unsavedRemarks} />
+                            </div>
+                            <p className="whitespace-pre-line text-sm leading-relaxed text-slate-700">{remarks}</p>
+                            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-xs text-slate-500">
+                                {unsavedRemarks ? 'Not saved yet: review it, then save.' : `${remarks.length} characters · saved`}
+                              </span>
+                              <div className="flex flex-wrap items-center gap-2">
+                                {canEditRemarks && (
+                                  <>
+                                    <button className="btn-danger-soft py-1.5" disabled={busy} onClick={() => setDeleteRemarks(s)}>Delete</button>
+                                    <button className="btn-secondary py-1.5" disabled={busy} onClick={() => startEdit(s)}>Edit</button>
+                                  </>
+                                )}
+                                <button className="btn-secondary py-1.5" disabled={busy} onClick={() => closeRemarks(s)}>Close</button>
+                                {canEditRemarks && unsavedRemarks && (
+                                  <button
+                                    className="btn-primary py-1.5"
+                                    disabled={busy || ROUNDS.some((r) => cellError(s, r))}
+                                    onClick={() => save([s._id])}
+                                  >
+                                    {busy ? 'Saving…' : 'Save remarks'}
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        )}
                       </td>
                     </tr>
                   )}
@@ -513,6 +625,20 @@ export default function MarksSheet({ day, onSaved, setNotice }) {
         )}
       </div>
       <ConfirmDialog
+        open={Boolean(deleteRemarks)}
+        danger
+        title={deleteRemarks ? `Delete remarks for ${deleteRemarks.name}?` : ''}
+        confirmLabel="Delete remarks"
+        busy={busy}
+        onConfirm={confirmDeleteRemarks}
+        onCancel={() => setDeleteRemarks(null)}
+      >
+        {deleteRemarks && savedVal(deleteRemarks, 'overallRemarks')
+          ? 'Their saved remarks are removed right away and no longer show on the scorecard. Their marks stay as they are.'
+          : 'This remark is not saved yet, so it is just discarded.'}
+      </ConfirmDialog>
+
+      <ConfirmDialog
         open={aiConfirm}
         title={`Write remarks with AI for ${aiCandidates.length} student${aiCandidates.length === 1 ? '' : 's'}?`}
         confirmLabel="Write remarks"
@@ -522,6 +648,15 @@ export default function MarksSheet({ day, onSaved, setNotice }) {
         <p>For present students who have marks and no remarks yet. The AI writes 2–3 sentences from each student’s marks: their strongest round and how to improve the weakest.</p>
         <p className="mt-2">Only the marks are sent to the AI, never names or phone numbers. Nothing is saved until you review the remarks and click <b>Save</b>.</p>
       </ConfirmDialog>
+    </>
+  );
+}
+
+function RemarkTags({ ai, unsaved }) {
+  return (
+    <>
+      {ai && <span className="rounded bg-violet-100 px-1.5 py-0.5 text-[11px] font-medium text-violet-800">AI written</span>}
+      {unsaved && <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800">Unsaved</span>}
     </>
   );
 }

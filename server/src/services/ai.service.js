@@ -24,9 +24,10 @@ function modelScore(name) {
   const n = name.toLowerCase();
   const version = Number((n.match(/gemini-(\d+(?:\.\d+)?)/) || [])[1] || 0);
   let score = version * 10;
-  if (n.includes('flash') && !n.includes('lite')) score += 5;
-  else if (n.includes('flash-lite')) score += 3;
-  else if (n.includes('pro')) score += 1;
+  // Fast models first: a bigger model is slower and adds nothing for 3 sentences.
+  if (n.includes('flash') && !n.includes('lite')) score += 15;
+  else if (n.includes('flash-lite')) score += 12;
+  else if (n.includes('pro')) score -= 5;
   if (/preview|exp|experimental/.test(n)) score -= 4;
   return score;
 }
@@ -66,6 +67,26 @@ async function candidates() {
 
 let working = null; // the endpoint that answered last time
 
+/**
+ * Short remarks need no "thinking", which newer models do by default and which makes them slow.
+ * Gemini 2.x takes a token budget, Gemini 3 and later a level.
+ */
+function thinkingFor(model) {
+  const version = Number((String(model).match(/gemini-(\d+)/) || [])[1] || 0);
+  if (version >= 3) return { thinkingLevel: 'low' };
+  if (version === 2 && /2\.5/.test(model)) return /pro/.test(model) ? { thinkingBudget: 128 } : { thinkingBudget: 0 };
+  return null;
+}
+
+async function post(target, body, withThinking) {
+  const thinking = withThinking ? thinkingFor(target.model) : null;
+  const payload = thinking ? { ...body, generationConfig: { ...body.generationConfig, thinkingConfig: thinking } } : body;
+  const started = Date.now();
+  const res = await fetch(target.url, { method: 'POST', headers: headers(), body: JSON.stringify(payload), signal: AbortSignal.timeout(60_000) });
+  if (res.ok) console.log(`AI remarks: ${target.model} answered in ${((Date.now() - started) / 1000).toFixed(1)}s`);
+  return res;
+}
+
 async function callGemini(body) {
   const list = working ? [working] : await candidates();
   const tried = [];
@@ -73,9 +94,17 @@ async function callGemini(body) {
   for (const target of list) {
     let res;
     try {
-      res = await fetch(target.url, { method: 'POST', headers: headers(), body: JSON.stringify(body), signal: AbortSignal.timeout(45_000) });
+      res = await post(target, body, target.thinking !== false);
+      // Some models reject the thinking setting: ask again without it.
+      if (res.status === 400 && thinkingFor(target.model)) {
+        const retry = await post(target, body, false);
+        if (retry.ok || retry.status !== 400) {
+          target.thinking = false;
+          res = retry;
+        }
+      }
     } catch (err) {
-      throw new ApiError(502, err?.name === 'TimeoutError' ? 'The AI took too long to answer. Try fewer students at once.' : 'Could not reach the AI service. Try again.');
+      throw new ApiError(504, err?.name === 'TimeoutError' ? 'The AI took too long to answer. Try again in a moment.' : 'Could not reach the AI service. Try again.');
     }
     if (res.ok) {
       if (working !== target) console.log(`AI remarks: using ${target.model}${target.vertex ? ' (Vertex AI express)' : ''}`);
@@ -133,6 +162,7 @@ export async function generateRemarks(items, maxMarks, { commonRemarks } = {}) {
     contents: [{ role: 'user', parts: [{ text: `${lines.join('\n')}${context}` }] }],
     generationConfig: {
       temperature: 0.8,
+      maxOutputTokens: 200 * items.length + 200,
       responseMimeType: 'application/json',
       responseSchema: {
         type: 'ARRAY',

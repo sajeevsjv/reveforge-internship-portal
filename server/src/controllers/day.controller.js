@@ -457,7 +457,7 @@ export async function suggestRemarks(req, res) {
   assertNotCompleted(day);
   const raw = Array.isArray(req.body?.items) ? req.body.items : [];
   if (!raw.length) throw new ApiError(400, 'No students to write remarks for');
-  if (raw.length > 100) throw new ApiError(400, 'At most 100 students at a time');
+  if (raw.length > 30) throw new ApiError(400, 'At most 30 students at a time');
 
   const ids = raw.map((r) => str(r?.studentId)).filter((id) => mongoose.isValidObjectId(id));
   const onDay = new Set((await Student.find({ _id: { $in: ids }, 'internship.day': day._id }).select('_id').lean()).map((s) => String(s._id)));
@@ -474,11 +474,12 @@ export async function suggestRemarks(req, res) {
   }
   if (!items.length) throw new ApiError(400, 'Enter marks first: remarks are written from the marks.');
 
+  // Small groups in parallel: each AI call stays short.
+  const groups = [];
+  for (let i = 0; i < items.length; i += 6) groups.push(items.slice(i, i + 6));
+  const results = await Promise.all(groups.map((g) => generateRemarks(g, day.maxMarks, { commonRemarks: day.commonRemarks })));
   const remarks = {};
-  for (let i = 0; i < items.length; i += 20) {
-    const batch = await generateRemarks(items.slice(i, i + 20), day.maxMarks, { commonRemarks: day.commonRemarks });
-    for (const [id, text] of batch) remarks[id] = text;
-  }
+  for (const batch of results) for (const [id, text] of batch) remarks[id] = text;
   res.json({ remarks, missing: items.filter((it) => !remarks[it.id]).length });
 }
 
