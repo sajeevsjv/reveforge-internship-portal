@@ -534,6 +534,21 @@ export default function DayDetail() {
               'Opens in Excel or Google Sheets, ready to sort and filter',
             ],
           })}>Result sheet (XLSX)</button>
+          {c.present > 0 && (
+            <button className="btn-secondary" onClick={() => download({
+              url: `/reports/day/${id}/scorecards.zip`,
+              fileName: `scorecards-${slug(day.title)}.zip`,
+              title: 'Download all scorecards (ZIP)?',
+              details: [
+                `${day.title} · one scorecard PDF for each present student with marks (up to ${c.present})`,
+                'The same scorecard as each student’s own download, with their remarks and the common remarks',
+                'Files are numbered in name order, e.g. 01-ananya-menon-3210.pdf',
+              ],
+              note: c.scored < c.present
+                ? `${c.present - c.scored} present student(s) don't have all three marks yet: students with no marks are left out, and partly marked ones show “Incomplete”.`
+                : null,
+            })}>All scorecards (ZIP)</button>
+          )}
           <button className="btn-secondary" onClick={() => download({
             url: `/days/${id}/participants.csv`,
             fileName: `internship-${dateStr}-participants.csv`,

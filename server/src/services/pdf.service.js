@@ -62,6 +62,18 @@ function createDoc(res, filename, { landscape = false } = {}) {
   return doc;
 }
 
+/** Renders a PDF in memory instead of sending it: `draw(sink)` gets a stand-in for `res`. */
+export function pdfToBuffer(draw) {
+  return new Promise((resolve, reject) => {
+    const sink = { setHeader() {}, end: resolve };
+    try {
+      draw(sink);
+    } catch (err) {
+      reject(err);
+    }
+  });
+}
+
 const usableWidth = (doc) => doc.page.width - doc.page.margins.left - doc.page.margins.right;
 
 function banner(doc, title, subtitle) {

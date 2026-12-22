@@ -89,5 +89,6 @@ router.get('/reports/students.xlsx', reports.searchXlsx);
 router.get('/reports/student/:id/scorecard.pdf', reports.studentScorecard);
 router.get('/reports/day/:id/result-sheet.pdf', reports.dayPdf);
 router.get('/reports/day/:id/result-sheet.xlsx', reports.dayXlsx);
+router.get('/reports/day/:id/scorecards.zip', reports.dayScorecardsZip);
 
 export default router;

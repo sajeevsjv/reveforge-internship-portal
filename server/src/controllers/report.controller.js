@@ -3,7 +3,8 @@ import { Student } from '../models/Student.js';
 import { InternshipDay } from '../models/InternshipDay.js';
 import { ApiError } from '../utils/ApiError.js';
 import { findReportStudents, reportSummary, describeFilters } from '../services/report.service.js';
-import { scorecardPdf, dayResultPdf, studentListPdf, fileSlug } from '../services/pdf.service.js';
+import { scorecardPdf, dayResultPdf, studentListPdf, fileSlug, pdfToBuffer } from '../services/pdf.service.js';
+import { zipBuffers } from '../utils/zip.js';
 import { studentListXlsx, dayResultXlsx } from '../services/excel.service.js';
 
 const PDF_LIMIT = 2000;
@@ -89,4 +90,42 @@ export async function dayPdf(req, res) {
 export async function dayXlsx(req, res) {
   const { day, students } = await loadDayWithStudents(req.params.id);
   await dayResultXlsx(res, day, students, fileSlug(day.title));
+}
+
+const ROUND_KEYS = ['aptitude', 'gd', 'hr'];
+
+/**
+ * GET /reports/day/:id/scorecards.zip : one scorecard PDF per student who attended and has marks,
+ * the same scorecard as each student's own download.
+ */
+export async function dayScorecardsZip(req, res) {
+  if (!mongoose.isValidObjectId(req.params.id)) throw new ApiError(400, 'Invalid internship day');
+  const day = await InternshipDay.findById(req.params.id).select('title date').lean();
+  if (!day) throw new ApiError(404, 'Internship day not found');
+
+  const students = await Student.find({
+    'internship.day': day._id,
+    'internship.attendance': 'present',
+    $or: ROUND_KEYS.map((r) => ({ [`internship.${r}.marks`]: { $type: 'number' } })),
+  })
+    .sort({ name: 1 })
+    .populate('college', 'name')
+    .populate('internship.day', 'title date maxMarks commonRemarks')
+    .populate('internship.aptitude.evaluatedBy internship.gd.evaluatedBy internship.hr.evaluatedBy', 'name')
+    .lean();
+  if (!students.length) {
+    throw new ApiError(409, 'No scorecards yet: no student on this day is marked present with marks entered.');
+  }
+
+  const files = [];
+  const width = String(students.length).length;
+  for (const [i, s] of students.entries()) {
+    // Numbered by name; the phone's last digits tell apart students with the same name.
+    const name = `${String(i + 1).padStart(width, '0')}-${fileSlug(s.name)}-${String(s.phone).slice(-4)}.pdf`;
+    files.push({ name, data: await pdfToBuffer((sink) => scorecardPdf(sink, s)) });
+  }
+
+  res.setHeader('Content-Type', 'application/zip');
+  res.setHeader('Content-Disposition', `attachment; filename="scorecards-${fileSlug(day.title)}.zip"`);
+  res.end(zipBuffers(files));
 }
