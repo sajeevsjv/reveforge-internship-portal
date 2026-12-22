@@ -4,13 +4,13 @@ import { api, errorMessage } from '../api/client';
 import { toInputDate, todayInput, internshipName } from '../utils/format';
 
 /** Create / edit an internship day. `onSubmit(body)` must return a promise. */
-export default function DayForm({ initial, onSubmit, onCancel, submitLabel = 'Save', marksLocked = false }) {
+export default function DayForm({ initial, onSubmit, onCancel, submitLabel = 'Save', marksEntered = false }) {
   const [form, setForm] = useState(() => ({
     date: toInputDate(initial?.date) || '',
     capacity: initial?.capacity ?? 30,
-    aptitude: initial?.maxMarks?.aptitude ?? 50,
-    gd: initial?.maxMarks?.gd ?? 25,
-    hr: initial?.maxMarks?.hr ?? 25,
+    aptitude: initial?.maxMarks?.aptitude ?? 20,
+    gd: initial?.maxMarks?.gd ?? 15,
+    hr: initial?.maxMarks?.hr ?? 15,
     notes: initial?.notes || '',
     evaluators: (initial?.evaluators || []).map((e) => e._id || e),
   }));
@@ -22,6 +22,7 @@ export default function DayForm({ initial, onSubmit, onCancel, submitLabel = 'Sa
   const [busy, setBusy] = useState(false);
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
   const total = Number(form.aptitude || 0) + Number(form.gd || 0) + Number(form.hr || 0);
+  const maxChanged = ['aptitude', 'gd', 'hr'].some((k) => Number(form[k]) !== Number(initial?.maxMarks?.[k]));
 
   const submit = async (e) => {
     e.preventDefault();
@@ -33,9 +34,7 @@ export default function DayForm({ initial, onSubmit, onCancel, submitLabel = 'Sa
       notes: form.notes,
       evaluators: form.evaluators,
     };
-    if (!marksLocked) {
-      body.maxMarks = { aptitude: Number(form.aptitude), gd: Number(form.gd), hr: Number(form.hr) };
-    }
+    body.maxMarks = { aptitude: Number(form.aptitude), gd: Number(form.gd), hr: Number(form.hr) };
     try {
       await onSubmit(body);
     } catch (err) {
@@ -63,15 +62,15 @@ export default function DayForm({ initial, onSubmit, onCancel, submitLabel = 'Sa
         </div>
         <div>
           <label className="label">Max marks: Aptitude & Logical</label>
-          <input type="number" min="1" className="input" required disabled={marksLocked} value={form.aptitude} onChange={set('aptitude')} />
+          <input type="number" min="1" className="input" required value={form.aptitude} onChange={set('aptitude')} />
         </div>
         <div>
           <label className="label">Max marks: Group Discussion</label>
-          <input type="number" min="1" className="input" required disabled={marksLocked} value={form.gd} onChange={set('gd')} />
+          <input type="number" min="1" className="input" required value={form.gd} onChange={set('gd')} />
         </div>
         <div>
           <label className="label">Max marks: HR Interview</label>
-          <input type="number" min="1" className="input" required disabled={marksLocked} value={form.hr} onChange={set('hr')} />
+          <input type="number" min="1" className="input" required value={form.hr} onChange={set('hr')} />
         </div>
         <div className="md:col-span-4">
           <label className="label">Evaluators for this day (they can enter marks)</label>
@@ -101,7 +100,12 @@ export default function DayForm({ initial, onSubmit, onCancel, submitLabel = 'Sa
         </div>
       </div>
       <p className="mt-3 text-xs text-slate-500">
-        Total marks: <b>{total}</b>{marksLocked && ' · Max marks are locked because marks have been entered.'}
+        Total marks: <b>{total}</b>
+        {marksEntered && maxChanged && (
+          <span className="ml-1 text-amber-700">
+            · Marks are already entered: every student's total and score will be recalculated out of {total}.
+          </span>
+        )}
       </p>
       <div className="mt-5 flex gap-2">
         <button className="btn-primary" disabled={busy}>{busy ? 'Saving…' : submitLabel}</button>

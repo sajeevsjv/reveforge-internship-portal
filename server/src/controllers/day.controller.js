@@ -164,15 +164,55 @@ export async function updateDay(req, res) {
     if (capacity < taken) throw new ApiError(400, `${taken} students are already assigned. Capacity cannot be less than that.`);
     day.capacity = capacity;
   }
+  let maxMarksChanged = false;
   if (has('maxMarks')) {
-    if (await hasMarks(day._id)) throw new ApiError(409, 'Marks are already entered for this day, so max marks cannot change.');
-    day.maxMarks = readMaxMarks(b, day.maxMarks?.toObject?.() || day.maxMarks);
+    const next = readMaxMarks(b, day.maxMarks?.toObject?.() || day.maxMarks);
+    maxMarksChanged = ROUNDS.some((r) => next[r] !== undefined && next[r] !== day.maxMarks[r]);
+    if (maxMarksChanged) {
+      // Marks already given must still fit under the new maximum.
+      const tooHigh = [];
+      for (const r of ROUNDS) {
+        if (next[r] === undefined) continue;
+        const n = await Student.countDocuments({ 'internship.day': day._id, [`internship.${r}.marks`]: { $gt: next[r] } });
+        if (n) tooHigh.push(`${n} student${n > 1 ? 's have' : ' has'} ${ROUND_NAMES[r]} marks above ${next[r]}`);
+      }
+      if (tooHigh.length) {
+        throw new ApiError(409, `Can't lower the max marks: ${tooHigh.join('; ')}. Correct those marks first, or choose a higher maximum.`);
+      }
+      day.maxMarks = next;
+    }
   }
   await day.save().catch((err) => {
     if (err?.code === 11000) throw new ApiError(409, 'An internship day already exists on this date');
     throw err;
   });
-  res.json(day);
+  const rescored = maxMarksChanged ? await rescoreDay(day) : 0;
+  res.json({ ...day.toJSON(), rescored });
+}
+
+const ROUND_NAMES = { aptitude: 'Aptitude', gd: 'GD', hr: 'HR' };
+
+/** Recomputes total and percentage for every student of the day (after max marks change). */
+async function rescoreDay(day) {
+  const students = await Student.find({ 'internship.day': day._id }).select('internship').lean();
+  const ops = [];
+  for (const s of students) {
+    if (!ROUNDS.some((r) => typeof s.internship?.[r]?.marks === 'number')) continue;
+    const scores = computeScores(s.internship, day);
+    const set = {};
+    const unset = {};
+    for (const [k, v] of Object.entries(scores)) {
+      if (v === undefined) unset[`internship.${k}`] = 1;
+      else set[`internship.${k}`] = v;
+    }
+    const update = {};
+    if (Object.keys(set).length) update.$set = set;
+    if (Object.keys(unset).length) update.$unset = unset;
+    ops.push({ updateOne: { filter: { _id: s._id, 'internship.day': day._id }, update } });
+  }
+  if (!ops.length) return 0;
+  await Student.bulkWrite(ops, { ordered: false });
+  return ops.length;
 }
 
 export async function setDayStatus(req, res) {

@@ -473,9 +473,12 @@ export default function DayDetail() {
   };
 
   const save = async (body) => {
-    await api.patch(`/days/${id}`, body);
+    const { data } = await api.patch(`/days/${id}`, body);
     setEditing(false);
-    setNotice({ tone: 'success', text: 'Internship day updated.' });
+    setNotice({
+      tone: 'success',
+      text: data.rescored ? `Internship day updated. Scores recalculated for ${data.rescored} student${data.rescored > 1 ? 's' : ''}.` : 'Internship day updated.',
+    });
     refresh();
   };
 
@@ -606,7 +609,7 @@ export default function DayDetail() {
         </Notice>
       )}
 
-      {editing && <DayForm initial={day} marksLocked={day.marksEntered} onSubmit={save} onCancel={() => setEditing(false)} />}
+      {editing && <DayForm initial={day} marksEntered={day.marksEntered} onSubmit={save} onCancel={() => setEditing(false)} />}
 
       <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
         {[

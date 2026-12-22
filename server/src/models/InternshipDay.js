@@ -9,9 +9,9 @@ const internshipDaySchema = new Schema(
     title: { type: String, trim: true }, // auto: "Internship – 18 Dec 2026"
     capacity: { type: Number, required: true, min: 1 },
     maxMarks: {
-      aptitude: { type: Number, default: 50, min: 1 },
-      gd: { type: Number, default: 25, min: 1 },
-      hr: { type: Number, default: 25, min: 1 },
+      aptitude: { type: Number, default: 20, min: 1 },
+      gd: { type: Number, default: 15, min: 1 },
+      hr: { type: Number, default: 15, min: 1 },
     },
     evaluators: [{ type: Schema.Types.ObjectId, ref: 'User' }],
     status: { type: String, enum: ['planned', 'ongoing', 'completed'], default: 'planned' },
