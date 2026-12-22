@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { api, errorMessage } from '../api/client';
+import { api, errorMessage, isUncertainError } from '../api/client';
 import Spinner from './Spinner';
 import ConfirmDialog from './ConfirmDialog';
 import { ROUNDS, ROUND_LABELS, ROUND_SHORT, computeScores, maxTotal } from '../utils/scoring';
@@ -221,9 +221,10 @@ export default function MarksSheet({ day, onSaved, setNotice }) {
     try {
       const items = list.map((s) => ({ studentId: s._id, ...marksOf(s) }));
       // A few students per request, so each one answers quickly; remarks appear as they arrive.
-      for (let i = 0; i < items.length; i += 12) {
-        if (items.length > 12) setAiProgress({ done: i, total: items.length });
-        const { data: part } = await api.post(`/days/${day._id}/ai-remarks`, { items: items.slice(i, i + 12) });
+      for (let i = 0; i < items.length; i += 15) {
+        if (items.length > 15) setAiProgress({ done: i, total: items.length });
+        // The AI can be slow: wait longer than for other requests (nothing is saved by this call).
+        const { data: part } = await api.post(`/days/${day._id}/ai-remarks`, { items: items.slice(i, i + 15) }, { timeout: 150_000 });
         applyRemarks(part.remarks);
         Object.assign(data.remarks, part.remarks);
         data.missing += part.missing || 0;
@@ -241,7 +242,8 @@ export default function MarksSheet({ day, onSaved, setNotice }) {
       }
     } catch (err) {
       const got = Object.keys(data.remarks).length;
-      setNotice({ tone: 'error', text: got ? `${errorMessage(err)} Remarks were written for ${got} student${got > 1 ? 's' : ''} before that: review and save them.` : errorMessage(err) });
+      const msg = isUncertainError(err) ? 'The AI took too long to answer. Google’s AI may be busy: try again in a few minutes.' : errorMessage(err);
+      setNotice({ tone: 'error', text: got ? `${msg} Remarks were written for ${got} student${got > 1 ? 's' : ''} before that: review and save them.` : msg });
     } finally {
       setAiBusy(null);
       setAiProgress(null);

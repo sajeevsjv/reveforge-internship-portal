@@ -474,9 +474,9 @@ export async function suggestRemarks(req, res) {
   }
   if (!items.length) throw new ApiError(400, 'Enter marks first: remarks are written from the marks.');
 
-  // Small groups in parallel: each AI call stays short.
+  // One AI request per 15 students: the key's quota counts requests, not students.
   const groups = [];
-  for (let i = 0; i < items.length; i += 6) groups.push(items.slice(i, i + 6));
+  for (let i = 0; i < items.length; i += 15) groups.push(items.slice(i, i + 15));
   const results = await Promise.all(groups.map((g) => generateRemarks(g, day.maxMarks, { commonRemarks: day.commonRemarks })));
   const remarks = {};
   for (const batch of results) for (const [id, text] of batch) remarks[id] = text;

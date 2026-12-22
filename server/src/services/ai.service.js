@@ -25,8 +25,8 @@ function modelScore(name) {
   const version = Number((n.match(/gemini-(\d+(?:\.\d+)?)/) || [])[1] || 0);
   let score = version * 10;
   // Fast models first: a bigger model is slower and adds nothing for 3 sentences.
-  if (n.includes('flash') && !n.includes('lite')) score += 15;
-  else if (n.includes('flash-lite')) score += 12;
+  if (n.includes('flash-lite')) score += 16;
+  else if (n.includes('flash')) score += 15;
   else if (n.includes('pro')) score -= 5;
   if (/preview|exp|experimental/.test(n)) score -= 4;
   return score;
@@ -73,7 +73,7 @@ let working = null; // the endpoint that answered last time
  */
 function thinkingFor(model) {
   const version = Number((String(model).match(/gemini-(\d+)/) || [])[1] || 0);
-  if (version >= 3) return { thinkingLevel: 'low' };
+  if (version >= 3) return /flash/.test(model) ? { thinkingLevel: 'minimal' } : { thinkingLevel: 'low' };
   if (version === 2 && /2\.5/.test(model)) return /pro/.test(model) ? { thinkingBudget: 128 } : { thinkingBudget: 0 };
   return null;
 }
@@ -82,7 +82,7 @@ async function post(target, body, withThinking) {
   const thinking = withThinking ? thinkingFor(target.model) : null;
   const payload = thinking ? { ...body, generationConfig: { ...body.generationConfig, thinkingConfig: thinking } } : body;
   const started = Date.now();
-  const res = await fetch(target.url, { method: 'POST', headers: headers(), body: JSON.stringify(payload), signal: AbortSignal.timeout(60_000) });
+  const res = await fetch(target.url, { method: 'POST', headers: headers(), body: JSON.stringify(payload), signal: AbortSignal.timeout(40_000) });
   if (res.ok) console.log(`AI remarks: ${target.model} answered in ${((Date.now() - started) / 1000).toFixed(1)}s`);
   return res;
 }
@@ -101,8 +101,9 @@ async function targets() {
 /** One model: a busy answer (503 "high demand") is retried after a short wait. */
 async function tryTarget(target, body) {
   let res;
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    if (attempt) await sleep(attempt * 1500);
+  // Every attempt counts against the key's quota (the free tier allows few a day): one retry only.
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    if (attempt) await sleep(2000);
     res = await post(target, body, target.thinking !== false);
     // Some models reject the thinking setting: ask again without it.
     if (res.status === 400 && target.thinking !== false && thinkingFor(target.model)) {
@@ -119,11 +120,23 @@ async function tryTarget(target, body) {
   return res;
 }
 
+/** "Please retry in 1h53m35.9s." -> "about 1 h 54 min" */
+function retryText(message = '') {
+  const m = String(message).match(/retry in\s+(?:(\d+)h)?(?:(\d+)m)?(?:([\d.]+)s)?/i);
+  if (!m) return '';
+  const mins = Number(m[1] || 0) * 60 + Number(m[2] || 0) + Math.ceil(Number(m[3] || 0) / 60);
+  if (!mins) return 'in a minute';
+  return `in about ${mins >= 60 ? `${Math.floor(mins / 60)} h ${mins % 60} min` : `${mins} min`}`;
+}
+
 async function callGemini(body) {
-  const list = await targets();
+  const started = Date.now();
+  const list = (await targets()).slice(0, 3);
   const tried = [];
   let lastStatus = 0;
+  let quota = null; // 429 details
   for (const target of list) {
+    if (Date.now() - started > 60_000) break; // the browser stops waiting soon: don't start another model
     let res;
     try {
       res = await tryTarget(target, body);
@@ -146,12 +159,23 @@ async function callGemini(body) {
     if (!BUSY.includes(res.status)) {
       const detail = await res.json().catch(() => ({}));
       console.error('Gemini error', target.model, res.status, detail?.error?.status, detail?.error?.message);
+      if (res.status === 429) {
+        quota = detail?.error?.message || '';
+        // A daily limit: other models of the same key usually share it, so stop here.
+        if (/per day|PerDay|free.?tier/i.test(quota)) break;
+      }
     }
-    if (res.status === 429) throw new ApiError(429, 'The AI usage limit was reached. Wait a minute and try again.');
-    // Busy, or wrong endpoint / model for this key (400/401/403/404): try the next model.
+    // Busy, slow, over a per-minute limit, or wrong model for this key: try the next model.
+  }
+  if (quota !== null) {
+    const when = retryText(quota);
+    if (/per day|PerDay|free.?tier/i.test(quota)) {
+      throw new ApiError(429, `Today's free Gemini limit is used up (the free tier allows only a few AI requests a day). It resets ${when || 'later today'}. To use it more, turn on billing for this key in Google AI Studio.`);
+    }
+    throw new ApiError(429, `Too many AI requests for this key right now. Try again ${when || 'in a minute'}.`);
   }
   if (BUSY.includes(lastStatus)) {
-    throw new ApiError(503, `Google's AI is very busy right now (tried ${tried.join(', ')}). Try again in a minute.`);
+    throw new ApiError(503, `Google's AI is very busy or slow right now (tried ${tried.join(', ')}). Try again in a few minutes.`);
   }
   if (working) {
     working = null; // the model that used to work is gone: look again
