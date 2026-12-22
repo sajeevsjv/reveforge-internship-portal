@@ -54,7 +54,7 @@ async function candidates() {
   const out = [];
   const listed = await listGeminiModels().catch(() => null);
   if (pinned) out.push({ url: `${GEMINI_API}/models/${encodeURIComponent(pinned)}:generateContent`, model: pinned });
-  for (const m of (listed || []).slice(0, 3)) {
+  for (const m of (listed || []).slice(0, 4)) {
     if (m !== pinned) out.push({ url: `${GEMINI_API}/models/${encodeURIComponent(m)}:generateContent`, model: m });
   }
   if (!listed || !listed.length) {
@@ -87,40 +87,75 @@ async function post(target, body, withThinking) {
   return res;
 }
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const BUSY = [500, 502, 503, 504]; // Google overloaded or failing for a moment
+
+// The models to try, refreshed every 30 minutes (listing them costs a request).
+let cached = { at: 0, list: null };
+async function targets() {
+  if (!cached.list || Date.now() - cached.at > 30 * 60 * 1000) cached = { at: Date.now(), list: await candidates() };
+  // The model that answered last goes first; the others are backups when it is busy.
+  return working ? [working, ...cached.list.filter((t) => t.url !== working.url)] : cached.list;
+}
+
+/** One model: a busy answer (503 "high demand") is retried after a short wait. */
+async function tryTarget(target, body) {
+  let res;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    if (attempt) await sleep(attempt * 1500);
+    res = await post(target, body, target.thinking !== false);
+    // Some models reject the thinking setting: ask again without it.
+    if (res.status === 400 && target.thinking !== false && thinkingFor(target.model)) {
+      const retry = await post(target, body, false);
+      if (retry.ok || retry.status !== 400) {
+        target.thinking = false;
+        res = retry;
+      }
+    }
+    if (!BUSY.includes(res.status)) return res;
+    const detail = await res.json().catch(() => ({}));
+    console.error('Gemini busy', target.model, res.status, detail?.error?.status, detail?.error?.message);
+  }
+  return res;
+}
+
 async function callGemini(body) {
-  const list = working ? [working] : await candidates();
+  const list = await targets();
   const tried = [];
   let lastStatus = 0;
   for (const target of list) {
     let res;
     try {
-      res = await post(target, body, target.thinking !== false);
-      // Some models reject the thinking setting: ask again without it.
-      if (res.status === 400 && thinkingFor(target.model)) {
-        const retry = await post(target, body, false);
-        if (retry.ok || retry.status !== 400) {
-          target.thinking = false;
-          res = retry;
-        }
-      }
+      res = await tryTarget(target, body);
     } catch (err) {
-      throw new ApiError(504, err?.name === 'TimeoutError' ? 'The AI took too long to answer. Try again in a moment.' : 'Could not reach the AI service. Try again.');
+      if (err?.name === 'TimeoutError') {
+        console.error('Gemini timeout', target.model);
+        lastStatus = 504;
+        tried.push(target.model);
+        continue; // slow model: try the next one
+      }
+      throw new ApiError(502, 'Could not reach the AI service. Try again.');
     }
     if (res.ok) {
-      if (working !== target) console.log(`AI remarks: using ${target.model}${target.vertex ? ' (Vertex AI express)' : ''}`);
+      if (working?.url !== target.url) console.log(`AI remarks: using ${target.model}${target.vertex ? ' (Vertex AI express)' : ''}`);
       working = target;
       return res.json();
     }
-    const detail = await res.json().catch(() => ({}));
-    console.error('Gemini error', target.model, res.status, detail?.error?.status, detail?.error?.message);
     lastStatus = res.status;
     tried.push(target.model + (target.vertex ? ' (Vertex)' : ''));
+    if (!BUSY.includes(res.status)) {
+      const detail = await res.json().catch(() => ({}));
+      console.error('Gemini error', target.model, res.status, detail?.error?.status, detail?.error?.message);
+    }
     if (res.status === 429) throw new ApiError(429, 'The AI usage limit was reached. Wait a minute and try again.');
-    if (![400, 401, 403, 404].includes(res.status)) throw new ApiError(502, 'The AI service had a problem. Try again in a moment.');
-    // 400/401/403/404: wrong endpoint or model for this key: try the next one.
+    // Busy, or wrong endpoint / model for this key (400/401/403/404): try the next model.
+  }
+  if (BUSY.includes(lastStatus)) {
+    throw new ApiError(503, `Google's AI is very busy right now (tried ${tried.join(', ')}). Try again in a minute.`);
   }
   if (working) {
-    working = null; // the model that used to work is gone: look again next time
+    working = null; // the model that used to work is gone: look again
+    cached = { at: 0, list: null };
     return callGemini(body);
   }
   if (lastStatus === 404) {
