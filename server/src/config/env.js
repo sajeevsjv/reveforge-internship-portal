@@ -20,6 +20,11 @@ export const env = {
     : 'lax',
   // Hosting behind a proxy / load balancer (Nginx, Render, Railway...): number of proxy hops.
   trustProxy: process.env.TRUST_PROXY !== undefined ? Number(process.env.TRUST_PROXY) || 0 : process.env.NODE_ENV === 'production' || process.env.RENDER ? 1 : 0,
+  // AI remarks (Google Gemini). Without a key the feature is hidden.
+  gemini: {
+    apiKey: process.env.GEMINI_API_KEY || '',
+    model: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
+  },
   org: {
     name: process.env.ORG_NAME || 'Reveforge',
     venue: process.env.ORG_VENUE || 'Reveforge Office',

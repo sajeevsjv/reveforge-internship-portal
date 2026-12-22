@@ -15,6 +15,15 @@ const router = Router();
 const admin = requireRole('admin');
 
 const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false });
+// AI remarks cost money per call: a fair limit per signed-in user.
+const aiLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  limit: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => `user:${req.user?._id}`,
+  message: { message: 'Too many AI requests. Wait a few minutes and try again.' },
+});
 
 // Auth
 router.post('/auth/login', loginLimiter, auth.login);
@@ -81,6 +90,7 @@ router.post('/days/:id/assign/preview', admin, uploadCsv, days.previewAssignFile
 router.post('/days/:id/assign', admin, uploadCsv, days.assignFromFile);
 router.put('/days/:id/marks', days.saveMarks); // admin or assigned evaluator
 router.put('/days/:id/common-remarks', days.saveCommonRemarks); // admin or assigned evaluator
+router.post('/days/:id/ai-remarks', aiLimiter, days.suggestRemarks); // admin or assigned evaluator
 
 // Reports & downloads
 router.get('/reports/students', reports.search);

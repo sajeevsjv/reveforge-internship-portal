@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { api, errorMessage } from '../api/client';
 import Spinner from './Spinner';
+import ConfirmDialog from './ConfirmDialog';
 import { ROUNDS, ROUND_LABELS, ROUND_SHORT, computeScores, maxTotal } from '../utils/scoring';
 import { formatDayLong, todayInput, toInputDate } from '../utils/format';
 
@@ -180,6 +181,57 @@ export default function MarksSheet({ day, onSaved, setNotice }) {
     setServerErrors({});
   };
 
+  // ---- AI remarks: suggestions from the marks (draft or saved), filled in as unsaved remarks.
+  const [aiBusy, setAiBusy] = useState(null); // student id, or 'all'
+  const [aiConfirm, setAiConfirm] = useState(false);
+  const marksOf = (s) => Object.fromEntries(ROUNDS.map((r) => [r, cellError(s, r) ? null : toNum(val(s, r))]));
+  const hasAnyMark = (s) => ROUNDS.some((r) => marksOf(s)[r] != null);
+  const aiCandidates = students.filter((s) => val(s, 'attendance') === 'present' && hasAnyMark(s) && !val(s, 'overallRemarks').trim());
+
+  const applyRemarks = (remarks) => {
+    setDrafts((prev) => {
+      const next = { ...prev };
+      for (const [id, text] of Object.entries(remarks)) {
+        const s = students.find((x) => x._id === id);
+        if (!s) continue;
+        const row = { ...next[id], overallRemarks: text };
+        if (savedVal(s, 'overallRemarks') === text) delete row.overallRemarks;
+        if (Object.keys(row).length) next[id] = row;
+        else delete next[id];
+      }
+      return next;
+    });
+    setEditing((prev) => {
+      const next = new Set(prev);
+      Object.keys(remarks).forEach((id) => next.add(id)); // fully marked rows open so the new text shows as unsaved
+      return next;
+    });
+  };
+
+  const suggest = async (list, key) => {
+    setAiBusy(key);
+    try {
+      const items = list.map((s) => ({ studentId: s._id, ...marksOf(s) }));
+      const { data } = await api.post(`/days/${day._id}/ai-remarks`, { items });
+      applyRemarks(data.remarks);
+      const n = Object.keys(data.remarks).length;
+      if (key === 'all') {
+        setNotice({
+          tone: n ? 'success' : 'warn',
+          text: n
+            ? `AI wrote remarks for ${n} student${n > 1 ? 's' : ''}${data.missing ? ` (${data.missing} could not be written, try again)` : ''}. Review them, edit if needed, then click Save.`
+            : 'The AI did not return any remarks. Try again.',
+        });
+      } else if (!n) {
+        setNotice({ tone: 'warn', text: 'The AI did not return a remark. Try again.' });
+      }
+    } catch (err) {
+      setNotice({ tone: 'error', text: errorMessage(err) });
+    } finally {
+      setAiBusy(null);
+    }
+  };
+
   const toggleRemarks = (s) => {
     const next = new Set(openRemarks);
     if (next.has(s._id)) next.delete(s._id);
@@ -211,6 +263,17 @@ export default function MarksSheet({ day, onSaved, setNotice }) {
           </div>
           {editable && (
             <div className="flex items-center gap-3">
+              {day.aiRemarks && (
+                <button
+                  className="btn-secondary"
+                  disabled={!aiCandidates.length || Boolean(aiBusy) || busy}
+                  title={aiCandidates.length ? '' : 'Every present student with marks already has remarks'}
+                  onClick={() => setAiConfirm(true)}
+                >
+                  <SparkIcon />
+                  {aiBusy === 'all' ? 'Writing remarks…' : `AI remarks${aiCandidates.length ? ` (${aiCandidates.length})` : ''}`}
+                </button>
+              )}
               {dirtyIds.length > 0 && <button className="text-sm text-slate-500 hover:underline" onClick={discard}>Discard</button>}
               <button className="btn-primary" disabled={!dirtyIds.length || hasErrors || busy} onClick={() => save()}>
                 {busy ? 'Saving…' : dirtyIds.length ? `Save ${dirtyIds.length} change${dirtyIds.length > 1 ? 's' : ''}` : 'All saved ✓'}
@@ -402,6 +465,17 @@ export default function MarksSheet({ day, onSaved, setNotice }) {
                             {remarks.length}/500{dirty && ' · Saves this student’s marks and attendance changes too'}
                           </span>
                           <div className="flex gap-2">
+                            {day.aiRemarks && (
+                              <button
+                                className="btn-secondary py-1.5"
+                                disabled={!hasAnyMark(s) || Boolean(aiBusy) || busy}
+                                title={hasAnyMark(s) ? 'Write remarks from this student’s marks' : 'Enter marks first'}
+                                onClick={() => suggest([s], s._id)}
+                              >
+                                <SparkIcon />
+                                {aiBusy === s._id ? 'Writing…' : remarks ? 'Rewrite with AI' : 'Write with AI'}
+                              </button>
+                            )}
                             <button className="btn-secondary py-1.5" disabled={busy} onClick={() => toggleRemarks(s)}>Close</button>
                             <button
                               className="btn-primary py-1.5"
@@ -438,7 +512,26 @@ export default function MarksSheet({ day, onSaved, setNotice }) {
           </div>
         )}
       </div>
+      <ConfirmDialog
+        open={aiConfirm}
+        title={`Write remarks with AI for ${aiCandidates.length} student${aiCandidates.length === 1 ? '' : 's'}?`}
+        confirmLabel="Write remarks"
+        onConfirm={() => { setAiConfirm(false); suggest(aiCandidates, 'all'); }}
+        onCancel={() => setAiConfirm(false)}
+      >
+        <p>For present students who have marks and no remarks yet. The AI writes 2–3 sentences from each student’s marks: their strongest round and how to improve the weakest.</p>
+        <p className="mt-2">Only the marks are sent to the AI, never names or phone numbers. Nothing is saved until you review the remarks and click <b>Save</b>.</p>
+      </ConfirmDialog>
     </>
+  );
+}
+
+function SparkIcon() {
+  return (
+    <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z" />
+      <path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z" />
+    </svg>
   );
 }
 

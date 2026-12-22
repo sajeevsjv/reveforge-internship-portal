@@ -9,6 +9,7 @@ import { seatsTaken, addToDay } from '../services/participant.service.js';
 import { previewAssign, commitAssign } from '../services/assign.service.js';
 import { User } from '../models/User.js';
 import { ROUNDS, computeScores } from '../utils/scoring.js';
+import { aiEnabled, generateRemarks } from '../services/ai.service.js';
 
 const { ObjectId } = mongoose.Types;
 const str = (v) => (v === undefined || v === null ? '' : String(v).trim());
@@ -105,6 +106,7 @@ export async function getDay(req, res) {
     venue: env.org.venue,
     marksEntered: Boolean(await hasMarks(day._id)),
     canEvaluate: canEdit,
+    aiRemarks: aiEnabled(),
   });
 }
 
@@ -443,6 +445,42 @@ export async function assignFromFile(req, res) {
 }
 
 // ---------------------------------------------------------------- marks
+
+/**
+ * POST /days/:id/ai-remarks  { items: [{ studentId, aptitude, gd, hr }] }
+ * Suggests remarks from the marks (the sheet may send marks not saved yet). Nothing is saved:
+ * the evaluator reviews the text in the sheet and saves it like any other remarks.
+ */
+export async function suggestRemarks(req, res) {
+  const day = await loadDay(req.params.id);
+  if (!canEvaluate(req.user, day)) throw new ApiError(403, 'You are not an evaluator for this internship day');
+  assertNotCompleted(day);
+  const raw = Array.isArray(req.body?.items) ? req.body.items : [];
+  if (!raw.length) throw new ApiError(400, 'No students to write remarks for');
+  if (raw.length > 100) throw new ApiError(400, 'At most 100 students at a time');
+
+  const ids = raw.map((r) => str(r?.studentId)).filter((id) => mongoose.isValidObjectId(id));
+  const onDay = new Set((await Student.find({ _id: { $in: ids }, 'internship.day': day._id }).select('_id').lean()).map((s) => String(s._id)));
+  const items = [];
+  for (const r of raw) {
+    const id = str(r?.studentId);
+    if (!onDay.has(id)) continue;
+    const marks = {};
+    for (const k of ROUNDS) {
+      const n = r?.[k] === '' || r?.[k] === null || r?.[k] === undefined ? NaN : Number(r[k]);
+      marks[k] = Number.isFinite(n) && n >= 0 && n <= day.maxMarks[k] ? n : null;
+    }
+    if (ROUNDS.some((k) => marks[k] !== null)) items.push({ id, marks });
+  }
+  if (!items.length) throw new ApiError(400, 'Enter marks first: remarks are written from the marks.');
+
+  const remarks = {};
+  for (let i = 0; i < items.length; i += 20) {
+    const batch = await generateRemarks(items.slice(i, i + 20), day.maxMarks, { commonRemarks: day.commonRemarks });
+    for (const [id, text] of batch) remarks[id] = text;
+  }
+  res.json({ remarks, missing: items.filter((it) => !remarks[it.id]).length });
+}
 
 /** Body: { commonRemarks } — remarks for every student of the day (admin or assigned evaluator). */
 export async function saveCommonRemarks(req, res) {
