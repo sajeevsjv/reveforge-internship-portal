@@ -235,6 +235,20 @@ async function callGemini(body) {
 
 const INSTRUCTIONS = remarksInstructions(env.org.name);
 
+// Opening words handed out at random, so the remarks in one batch don't all start the same way.
+const OPENERS = [
+  'You showed', 'You have', 'You did', 'You performed', 'You handled', 'You brought',
+  'You made', 'You gave', 'You managed', 'You came', 'You put', 'You approached',
+];
+function shuffled(list) {
+  const a = [...list];
+  for (let i = a.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
 /**
  * items: [{ id, marks: { aptitude, gd, hr }, course?, interest? }] (marks: numbers or null),
  * maxMarks: { aptitude, gd, hr }. Sent to the AI: marks, course and stated interest only;
@@ -244,14 +258,17 @@ const INSTRUCTIONS = remarksInstructions(env.org.name);
 export async function generateRemarks(items, maxMarks, { commonRemarks } = {}) {
   if (!aiEnabled()) throw new ApiError(503, 'AI remarks are not set up. Add GEMINI_API_KEY to the server settings.');
 
+  let openers = shuffled(OPENERS);
   const lines = items.map((it, i) => {
+    if (i > 0 && i % OPENERS.length === 0) openers = shuffled(OPENERS);
+    const opener = openers[i % OPENERS.length];
     const parts = ROUNDS.map(([k, label]) => {
       const m = it.marks[k];
       return typeof m === 'number' ? `${label}: ${m}/${maxMarks[k]} (${Math.round((m / maxMarks[k]) * 100)}%)` : `${label}: not assessed`;
     });
     const course = it.course ? `Course: ${String(it.course).slice(0, 80)}` : 'Course: not provided';
     const interest = it.interest ? `Career interest: ${String(it.interest).slice(0, 120)}` : 'Career interest: not provided';
-    return `Student ${i + 1}: ${parts.join('; ')}. ${course}. ${interest}.`;
+    return `Student ${i + 1}: ${parts.join('; ')}. ${course}. ${interest}. Opening words: "${opener} ...".`;
   });
   const context = commonRemarks ? `\nThe evaluators' note about the whole batch (for context, don't repeat it): ${commonRemarks.slice(0, 500)}` : '';
 

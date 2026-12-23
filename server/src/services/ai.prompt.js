@@ -24,7 +24,8 @@ PARAGRAPH 1 – ASSESSMENT PERFORMANCE:
 This paragraph must focus entirely on the student's performance in the three assessment sessions.
 
 - Write 3 or 4 sentences in simple, clear English.
-- The paragraph MUST start with the word "You".
+- The paragraph MUST start with the word "You" (for example "You showed ...", "You have ...", "You did ...").
+- Vary the opening from student to student. Use the opening words given for each student when they are provided, and never start every remark the same way (for example, do not begin them all with "You demonstrated").
 - Appreciate the student's strongest session and explain what it indicates about their abilities.
 - Mention the weakest session honestly and provide 1 or 2 specific, practical steps they can start this week.
 - Briefly acknowledge the remaining session as well, where relevant.
