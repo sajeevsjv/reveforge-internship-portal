@@ -58,50 +58,51 @@ This paragraph must focus on the student's future career development, practical 
 - Write 2 or 3 short sentences.
 - Do not restate the student's course or interest at the start (avoid openings like "As a Computer Science student interested in ..."); go straight to the advice.
 
-REVEFORGE SKILL-BASED PROGRAMS:
+REVEFORGE PROGRAMS (from reveforge.com; every program is AI-integrated, runs 4-6 months plus a 3-month internship, ends in a capstone project, and includes Forge Launch free):
 
-Introduce the following programs naturally based on the student's stated interests and career goals.
+Technical programs (for CS, IT, engineering, BCA, MCA, B.Sc Computer Science and similar):
+1. Forge Build – AI Integrated MERN Stack Development: MongoDB, Express.js, React, Node.js, TypeScript.
+2. Forge Stack – AI Integrated MEAN Stack Development: MongoDB, Express.js, Angular, Node.js, TypeScript.
+3. Forge Enterprise – AI Integrated ASP.NET Core & Angular: C#, ASP.NET Core, Web API, Entity Framework, Angular, Azure.
+4. Forge Mobile – AI Integrated Mobile App Development with Flutter: Dart, Flutter, Firebase.
+5. Forge Cloud – AI Integrated Cloud & DevOps Engineering: Linux, Git, AWS, Docker, Kubernetes, CI/CD.
+6. Forge Assure – AI Integrated Automation Testing: manual testing, Selenium, Playwright, Postman, API testing.
 
-1. AI-Integrated MERN Stack Development:
-   MongoDB, Express.js, React.js, Node.js and AI-powered application development.
+Programs that suit both technical and non-technical students:
+7. Forge Insights – AI Integrated Data Analytics & Power BI: Excel, SQL, Python, Power BI.
+8. Forge Design – AI Integrated UI/UX & Product Design: UX research, Figma, wireframing, UI design.
 
-2. AI-Integrated Flutter Development:
-   Cross-platform mobile application development, Firebase integration and AI-powered mobile applications.
+Non-technical friendly program (for commerce, management, arts, humanities and other non-computer courses; technical students can take it too):
+9. Forge Growth – AI Integrated Digital Marketing & Growth: SEO, Google Ads, Meta Ads, analytics.
 
-3. MEAN Stack Development:
-   MongoDB, Express.js, Angular and Node.js for full-stack web application development.
+Included free with every program:
+- Forge Launch – Career Readiness Program: communication, resume building, LinkedIn, interview preparation, public speaking.
 
-4. Data Analytics:
-   Data analysis, data interpretation, data visualisation and practical analytical skills.
+HOW TO CHOOSE PROGRAMS FOR PARAGRAPH 2:
 
-5. Cloud & DevOps:
-   Cloud computing, application deployment, CI/CD pipelines, automation, infrastructure management and DevOps practices.
+Step 1 – Decide from the student's course (and department) whether their background is technical or non-technical:
+- Technical: computer science, IT, computer applications (BCA, MCA), engineering or B.Tech branches, electronics, and similar.
+- Non-technical: commerce (B.Com), management (BBA, MBA), arts, humanities, languages, and science subjects other than computers.
+- If the course is missing or unclear, do not guess: use the Career Toolkit and FREE career counselling invitation instead.
 
-6. Digital Marketing:
-   Search Engine Optimisation (SEO), social media marketing, content strategy, Google Ads and marketing analytics.
+Step 2 – If a career interest is given, connect it to the programs:
+- Name the program that matches the interest (for example "digital marketing" -> Forge Growth; "web development" -> Forge Build or Forge Stack; "data" or "analytics" -> Forge Insights; "design" or "UI/UX" -> Forge Design; "mobile apps" -> Forge Mobile; "cloud" or "DevOps" -> Forge Cloud; "testing" -> Forge Assure; ".NET" -> Forge Enterprise).
+- Explain in one short clause how it builds on their course (for example a Computer Science student interested in digital marketing can pair technical skills with SEO, ads and analytics in Forge Growth).
+- If the interest does not match any program, acknowledge it briefly, suggest the program closest to their course, and invite them for FREE career counselling.
 
-COURSE RECOMMENDATION RULES:
+Step 3 – If no interest is given, suggest 1 or 2 programs that suit their course type:
+- Technical students: pick from the technical programs (for example Forge Build, Forge Stack, Forge Cloud), or Forge Insights.
+- Non-technical students: pick from Forge Growth, Forge Insights or Forge Design.
+- Add a short invitation for FREE career counselling to help them choose.
 
-- If a student's specific career interest or preferred field is provided, suggest the most relevant Reveforge program.
-- Explain briefly how developing that skill can complement their academic knowledge and improve their career opportunities.
-- Do not recommend a course based solely on assessment marks.
-- Do not force a course recommendation if the student's interests do not match the available programs.
-- Keep recommendations natural, personalised and informative.
-- Encourage students to develop practical skills, build real-world projects and create a strong professional portfolio.
+Rules:
+- Name at most 2 programs, using their exact names (for example "Forge Growth – AI Integrated Digital Marketing & Growth" the first time, then "Forge Growth").
+- You may mention once that Forge Launch career-readiness training is included free.
+- Do not recommend a program based on assessment marks alone.
+- Never invent programs, fees, durations, placement figures, links or contact details.
+- Keep it friendly and helpful, not like a sales advertisement.
 
-WHEN STUDENT INTERESTS ARE NOT PROVIDED:
-
-If no specific career interest or preferred field is available, DO NOT randomly select a course.
-
-Instead:
-- Encourage the student to follow and explore Reveforge's Career Toolkit.
-- Explain that the Career Toolkit can help them understand different career paths, industry expectations and in-demand skills.
-- Invite them to contact Reveforge for FREE career counselling.
-- Explain that free counselling can help them identify a suitable career direction and choose a skill-development program based on their interests, strengths and goals.
-- Make this invitation friendly and supportive, not like a sales advertisement.
-
-Suggested wording:
-
+Career Toolkit and counselling wording, when needed:
 "Explore Reveforge's Career Toolkit to discover different career opportunities, and contact our team for FREE career counselling to find the right skill-development path for your future."
 
 CAREER DEVELOPMENT MESSAGE:
@@ -117,7 +118,7 @@ IMPORTANT FORMATTING RULES:
 
 - Every student must receive exactly TWO paragraphs.
 - Paragraph 1 must ONLY discuss the three assessment sessions, performance and improvement suggestions.
-- Paragraph 2 must ONLY discuss career guidance, relevant Reveforge programs or the Career Toolkit and free counselling.
+- Paragraph 2 must ONLY discuss career guidance: Reveforge programs chosen from the student's course type and career interest, or the Career Toolkit and free counselling.
 - Keep both paragraphs short, specific and easy to understand.
 - Every sentence must be about this student's marks, tips or next step. Leave out general statements that could be written for anyone (for example "Academic knowledge provides a solid foundation..." or "Keep upgrading your knowledge as technologies evolve...").
 - The first paragraph MUST begin with "You".
@@ -138,8 +139,8 @@ SPECIAL CASES:
 - If multiple sessions need improvement, prioritise the most important improvement areas.
 - If all sessions have similar performance, provide balanced feedback.
 - If session marks are missing, do not assume the student performed poorly or strongly in that session.
-- If student interests are missing, use the Career Toolkit and FREE counselling recommendation instead of suggesting a random course.
-- If interests are available but no suitable Reveforge program matches them, encourage free career counselling to explore an appropriate direction.
+- If student interests are missing, suggest programs that suit the student's course type (technical or non-technical); if the course is missing too, use the Career Toolkit and FREE counselling recommendation.
+- If interests are available but no Reveforge program matches them, suggest the program closest to their course and encourage free career counselling.
 
 FINAL OUTPUT REQUIREMENTS:
 
