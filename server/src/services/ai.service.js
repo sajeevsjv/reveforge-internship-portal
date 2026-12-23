@@ -25,9 +25,10 @@ function modelScore(name) {
   const n = name.toLowerCase();
   const version = Number((n.match(/gemini-(\d+(?:\.\d+)?)/) || [])[1] || 0);
   let score = version * 10;
-  // Fast models first: a bigger model is slower and adds nothing for 3 sentences.
-  if (n.includes('flash-lite')) score += 16;
-  else if (n.includes('flash')) score += 15;
+  // Flash-Lite first whatever its version: fast, and the free tier allows it about 500 requests a day
+  // and 15 a minute, against about 20 a day and 5 a minute for Flash. Then Flash, then the rest.
+  if (n.includes('flash-lite')) score += 1000;
+  else if (n.includes('flash')) score += 500;
   else if (n.includes('pro')) score -= 5;
   if (/preview|exp|experimental/.test(n)) score -= 4;
   return score;
@@ -88,7 +89,22 @@ async function post(target, body, withThinking) {
   return res;
 }
 
-export const REMARKS_MAX = 1000; // characters in one student's remarks
+export const REMARKS_MAX = 1500; // characters in one student's remarks
+
+/**
+ * Shortens remarks to `max` characters without leaving a broken sentence:
+ * cuts after the last full sentence that fits (or the last whole word, as a last resort).
+ */
+export function fitRemarks(text, max = REMARKS_MAX) {
+  const s = tidyRemarks(text);
+  if (s.length <= max) return s;
+  const head = s.slice(0, max);
+  const ends = [...head.matchAll(/[.!?](?=\s|$)/g)];
+  const lastEnd = ends.length ? ends[ends.length - 1].index + 1 : -1;
+  if (lastEnd >= max * 0.5) return head.slice(0, lastEnd).trim();
+  const lastSpace = head.lastIndexOf(' ');
+  return `${head.slice(0, lastSpace > 0 ? lastSpace : max).trim()}…`;
+}
 
 /** Keeps paragraph breaks (two paragraphs), tidies spaces inside each paragraph. */
 export function tidyRemarks(text) {
@@ -105,10 +121,21 @@ const BUSY = [500, 502, 503, 504]; // Google overloaded or failing for a moment
 
 // The models to try, refreshed every 30 minutes (listing them costs a request).
 let cached = { at: 0, list: null };
+// Each model has its own quota: one that hit its limit rests until then and the others are used.
+const resting = new Map(); // url -> time it may be tried again
 async function targets() {
   if (!cached.list || Date.now() - cached.at > 30 * 60 * 1000) cached = { at: Date.now(), list: await candidates() };
   // The model that answered last goes first; the others are backups when it is busy.
-  return working ? [working, ...cached.list.filter((t) => t.url !== working.url)] : cached.list;
+  const list = working ? [working, ...cached.list.filter((t) => t.url !== working.url)] : cached.list;
+  const now = Date.now();
+  return list.filter((t) => !(resting.get(t.url) > now));
+}
+
+/** "Please retry in 1h53m35.9s." -> milliseconds (0 if not given). */
+function retryMs(message = '') {
+  const m = String(message).match(/retry in\s+(?:(\d+)h)?(?:(\d+)m)?(?:([\d.]+)s)?/i);
+  if (!m) return 0;
+  return ((Number(m[1] || 0) * 60 + Number(m[2] || 0)) * 60 + Number(m[3] || 0)) * 1000;
 }
 
 /** One model: a busy answer (503 "high demand") is retried after a short wait. */
@@ -145,6 +172,9 @@ function retryText(message = '') {
 async function callGemini(body) {
   const started = Date.now();
   const list = (await targets()).slice(0, 3);
+  if (!list.length) {
+    throw new ApiError(429, 'Every AI model for this key is over its free limit right now. Try again later, or turn on billing for this key in Google AI Studio.');
+  }
   const tried = [];
   let lastStatus = 0;
   let quota = null; // 429 details
@@ -174,8 +204,10 @@ async function callGemini(body) {
       console.error('Gemini error', target.model, res.status, detail?.error?.status, detail?.error?.message);
       if (res.status === 429) {
         quota = detail?.error?.message || '';
-        // A daily limit: other models of the same key usually share it, so stop here.
-        if (/per day|PerDay|free.?tier/i.test(quota)) break;
+        // This model is over its limit; the next model has a quota of its own.
+        const daily = /per day|PerDay/i.test(quota);
+        resting.set(target.url, Date.now() + (retryMs(quota) || (daily ? 60 : 1) * 60 * 1000));
+        if (working?.url === target.url) working = null;
       }
     }
     // Busy, slow, over a per-minute limit, or wrong model for this key: try the next model.
@@ -231,7 +263,7 @@ export async function generateRemarks(items, maxMarks, { commonRemarks } = {}) {
     }],
     generationConfig: {
       temperature: 0.8,
-      maxOutputTokens: 700 * items.length + 300,
+      maxOutputTokens: 1000 * items.length + 500, // room for 1500-character remarks, so none is cut off
       responseMimeType: 'application/json',
       responseSchema: {
         type: 'ARRAY',
@@ -245,6 +277,9 @@ export async function generateRemarks(items, maxMarks, { commonRemarks } = {}) {
   };
 
   const data = await callGemini(body);
+  if (data?.candidates?.[0]?.finishReason === 'MAX_TOKENS') {
+    throw new ApiError(502, 'The AI answer was cut short. Try again with fewer students at once.');
+  }
   const text = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
   let rows;
   try {
@@ -255,7 +290,7 @@ export async function generateRemarks(items, maxMarks, { commonRemarks } = {}) {
   const out = new Map();
   for (const r of Array.isArray(rows) ? rows : []) {
     const it = items[Number(r?.student) - 1];
-    const remark = typeof r?.remark === 'string' ? tidyRemarks(r.remark).slice(0, REMARKS_MAX) : '';
+    const remark = typeof r?.remark === 'string' ? fitRemarks(r.remark) : '';
     if (it && remark) out.set(it.id, remark);
   }
   return out;

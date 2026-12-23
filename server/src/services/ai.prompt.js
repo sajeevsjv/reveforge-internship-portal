@@ -117,7 +117,7 @@ IMPORTANT FORMATTING RULES:
 - Keep both paragraphs clear, detailed and easy to understand.
 - The first paragraph MUST begin with "You".
 - The second paragraph must naturally continue the conversation without repeating the performance feedback.
-- Make the combined remark between 600 and 950 characters, including both paragraphs. Never go over 1000 characters.
+- Make the combined remark between 800 and 1300 characters, including both paragraphs. Never go over 1500 characters, and always end with a complete sentence.
 - Use a paragraph break between the two paragraphs.
 - Avoid repetitive wording across different students.
 - Be honest, kind and encouraging.
@@ -142,7 +142,7 @@ FINAL OUTPUT REQUIREMENTS:
 - Do not include Markdown, explanations or additional text outside the JSON.
 - Maintain the JSON structure expected by the calling application.
 - Each student's remark must contain exactly TWO paragraphs.
-- Each remark must be between 600 and 950 characters (never over 1000), including the paragraph break.
+- Each remark must be between 800 and 1300 characters (never over 1500), including the paragraph break, and must end with a complete sentence.
 - The first paragraph must begin with "You".
 - The second paragraph must contain career guidance.
 - Ensure the course recommendation or free counselling invitation is included in the SECOND paragraph, never the first.
