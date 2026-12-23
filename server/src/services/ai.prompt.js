@@ -114,10 +114,10 @@ IMPORTANT FORMATTING RULES:
 - Every student must receive exactly TWO paragraphs.
 - Paragraph 1 must ONLY discuss the three assessment sessions, performance and improvement suggestions.
 - Paragraph 2 must ONLY discuss career guidance, relevant Reveforge programs or the Career Toolkit and free counselling.
-- Keep both paragraphs concise and easy to understand.
+- Keep both paragraphs clear, detailed and easy to understand.
 - The first paragraph MUST begin with "You".
 - The second paragraph must naturally continue the conversation without repeating the performance feedback.
-- Keep the combined remark under 450 characters, including both paragraphs.
+- Make the combined remark between 600 and 950 characters, including both paragraphs. Never go over 1000 characters.
 - Use a paragraph break between the two paragraphs.
 - Avoid repetitive wording across different students.
 - Be honest, kind and encouraging.
@@ -142,7 +142,7 @@ FINAL OUTPUT REQUIREMENTS:
 - Do not include Markdown, explanations or additional text outside the JSON.
 - Maintain the JSON structure expected by the calling application.
 - Each student's remark must contain exactly TWO paragraphs.
-- Each remark must remain under 450 characters, including the paragraph break.
+- Each remark must be between 600 and 950 characters (never over 1000), including the paragraph break.
 - The first paragraph must begin with "You".
 - The second paragraph must contain career guidance.
 - Ensure the course recommendation or free counselling invitation is included in the SECOND paragraph, never the first.

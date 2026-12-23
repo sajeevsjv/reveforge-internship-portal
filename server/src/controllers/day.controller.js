@@ -9,7 +9,7 @@ import { seatsTaken, addToDay } from '../services/participant.service.js';
 import { previewAssign, commitAssign } from '../services/assign.service.js';
 import { User } from '../models/User.js';
 import { ROUNDS, computeScores } from '../utils/scoring.js';
-import { aiEnabled, generateRemarks, tidyRemarks } from '../services/ai.service.js';
+import { aiEnabled, generateRemarks, tidyRemarks, REMARKS_MAX } from '../services/ai.service.js';
 
 const { ObjectId } = mongoose.Types;
 const str = (v) => (v === undefined || v === null ? '' : String(v).trim());
@@ -559,7 +559,7 @@ export async function saveMarks(req, res) {
     }
     if (has('overallRemarks')) {
       const remarks = tidyRemarks(e.overallRemarks); // keeps paragraph breaks
-      if (remarks) set['internship.overallRemarks'] = remarks.slice(0, 500);
+      if (remarks) set['internship.overallRemarks'] = remarks.slice(0, REMARKS_MAX);
       else unset['internship.overallRemarks'] = 1;
     }
 

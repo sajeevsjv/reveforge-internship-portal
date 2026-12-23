@@ -533,8 +533,8 @@ export default function MarksSheet({ day, onSaved, setNotice }) {
                             </div>
                             <textarea
                               id={`remarks-${s._id}`}
-                              rows={5}
-                              maxLength={500}
+                              rows={6}
+                              maxLength={1000}
                               className="input w-full resize-y leading-relaxed"
                               placeholder="How did this student do? Strengths, areas to improve…"
                               value={remarks}
@@ -543,7 +543,7 @@ export default function MarksSheet({ day, onSaved, setNotice }) {
                             />
                             <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
                               <span className="text-xs text-slate-400">
-                                {remarks.length}/500{dirty && ' · Saving also saves this student’s marks and attendance changes'}
+                                {remarks.length}/1000{dirty && ' · Saving also saves this student’s marks and attendance changes'}
                               </span>
                               <div className="flex flex-wrap gap-2">
                                 {day.aiRemarks && (

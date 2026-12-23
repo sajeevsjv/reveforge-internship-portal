@@ -88,6 +88,8 @@ async function post(target, body, withThinking) {
   return res;
 }
 
+export const REMARKS_MAX = 1000; // characters in one student's remarks
+
 /** Keeps paragraph breaks (two paragraphs), tidies spaces inside each paragraph. */
 export function tidyRemarks(text) {
   return String(text ?? '')
@@ -229,7 +231,7 @@ export async function generateRemarks(items, maxMarks, { commonRemarks } = {}) {
     }],
     generationConfig: {
       temperature: 0.8,
-      maxOutputTokens: 400 * items.length + 300,
+      maxOutputTokens: 700 * items.length + 300,
       responseMimeType: 'application/json',
       responseSchema: {
         type: 'ARRAY',
@@ -253,7 +255,7 @@ export async function generateRemarks(items, maxMarks, { commonRemarks } = {}) {
   const out = new Map();
   for (const r of Array.isArray(rows) ? rows : []) {
     const it = items[Number(r?.student) - 1];
-    const remark = typeof r?.remark === 'string' ? tidyRemarks(r.remark).slice(0, 500) : '';
+    const remark = typeof r?.remark === 'string' ? tidyRemarks(r.remark).slice(0, REMARKS_MAX) : '';
     if (it && remark) out.set(it.id, remark);
   }
   return out;
