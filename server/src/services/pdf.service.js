@@ -254,7 +254,7 @@ const fmtPct = (ratio) => `${Math.round(ratio * 1000) / 10}%`;
 export function scorecardPdf(res, student) {
   const i = student.internship;
   const day = i?.day;
-  const doc = createDoc(res, `scorecard-${fileSlug(student.name)}.pdf`, { margins: { top: 34, bottom: 60, left: 34, right: 34 } });
+  const doc = createDoc(res, `scorecard-${fileSlug(student.name)}.pdf`, { margins: { top: 34, bottom: 52, left: 34, right: 34 } });
   const m = doc.page.margins;
   const W = usableWidth(doc);
   const right = m.left + W;
@@ -364,39 +364,58 @@ export function scorecardPdf(res, student) {
     ['Attendance', i ? cap(i.attendance) : ''],
   ], [1.3, 1.1, 1.1, 0.8], x, y, w, 30));
 
-  // ---- remarks
-  const common = present ? day?.commonRemarks : '';
-  // Paragraphs are separated by one paragraph gap, not a blank line.
-  const own = present && i.overallRemarks ? safe(i.overallRemarks).split(/\n\s*\n/).join('\n') : '';
+  // ---- remarks: a card like the others. Two paragraphs are labelled "Performance" and "Next steps".
+  const paragraphs = present && i.overallRemarks ? safe(i.overallRemarks).split(/\n\s*\n/).map((t) => t.trim()).filter(Boolean) : [];
+  const blocks = paragraphs.length === 2
+    ? [{ label: 'Performance', text: paragraphs[0] }, { label: 'Next steps', text: paragraphs[1] }]
+    : paragraphs.length ? [{ text: paragraphs.join('\n') }] : [];
+  if (present && day?.commonRemarks) blocks.push({ label: 'For all participants', text: safe(day.commonRemarks), muted: true });
   const evaluators = present ? [...new Set(ROUNDS.map((r) => i[r]?.evaluatedBy?.name).filter(Boolean))] : [];
-  if (own || common || evaluators.length) {
-    doc.y += 4;
-    ensureSpace(doc, 40);
-    doc.font('Helvetica-Bold').fontSize(11).fillColor(SC_HEAD).text('Remarks', m.left, doc.y);
-    doc.y += 6;
+  if (blocks.length || evaluators.length) {
+    const tw = W - pad * 2;
+    const LABEL_H = 13;
+    const EVAL_H = evaluators.length ? 18 : 0;
+    const bodyH = (size, gap, blockGap) => blocks.reduce((h, b, k) => h + (k ? blockGap : 0) + (b.label ? LABEL_H : 0)
+      + doc.font('Helvetica').fontSize(b.muted ? size - 0.5 : size).heightOfString(b.text, { width: tw, lineGap: gap, paragraphGap: 4 }), 0) + EVAL_H;
     // Long remarks get slightly smaller text so the scorecard stays on one page.
-    const room = doc.page.height - m.bottom - doc.y - (evaluators.length ? 20 : 4);
-    const commonLabel = 'For all participants: ';
-    const need = (size, gap) => {
-      const o = { width: W, lineGap: gap, paragraphGap: 6 };
-      let h = 0;
-      if (own) h += doc.font('Helvetica').fontSize(size).heightOfString(own, o);
-      if (common) h += (own ? 2 : 0) + doc.font('Helvetica').fontSize(size - 0.5).heightOfString(commonLabel + safe(common), o);
-      return h;
-    };
-    const fits = [[10, 3.5], [9.5, 3], [9, 2.5], [8.5, 2]].find(([size, gap]) => need(size, gap) <= room) || [10, 3.5];
-    const [size, gap] = fits;
-    const body = { width: W, lineGap: gap, paragraphGap: 6 };
-    if (own) doc.font('Helvetica').fontSize(size).fillColor(SC_INK).text(own, m.left, doc.y, body);
-    if (common) {
-      if (own) doc.y += 2;
-      doc.font('Helvetica-Bold').fontSize(size - 0.5).fillColor(SC_MUTED).text(commonLabel, m.left, doc.y, { ...body, continued: true })
-        .font('Helvetica').fillColor(SC_INK).text(safe(common), body);
-    }
-    if (evaluators.length) {
-      doc.y += 2;
-      doc.font('Helvetica').fontSize(8.5).fillColor(SC_MUTED).text(`Evaluated by: ${evaluators.join(', ')}`, m.left, doc.y, { width: W });
-    }
+    const room = doc.page.height - m.bottom - doc.y - (pad + 18 + pad - 4);
+    const sizes = [[10, 3.5, 10], [9.5, 3, 9], [9, 2.5, 8], [8.5, 2, 7], [8, 1.5, 6]];
+    const fit = sizes.find(([s, g, bg]) => bodyH(s, g, bg) <= room);
+    // Too long even at the smallest size: let the text flow onto the next page instead.
+    const [size, gap, BLOCK_GAP] = fit || sizes[sizes.length - 1];
+    const flow = !fit;
+    if (flow) {
+      doc.y += 4;
+      ensureSpace(doc, 60);
+      doc.font('Helvetica-Bold').fontSize(11).fillColor(SC_HEAD).text('Remarks', m.left, doc.y);
+      doc.y += 6;
+      blocks.forEach((b, k) => {
+        if (k) doc.y += BLOCK_GAP;
+        if (b.label) {
+          ensureSpace(doc, 30);
+          doc.font('Helvetica-Bold').fontSize(8).fillColor(b.muted ? SC_MUTED : SC_ACCENT).text(b.label.toUpperCase(), m.left, doc.y, { characterSpacing: 0.8 });
+          doc.y += 2;
+        }
+        doc.font('Helvetica').fontSize(b.muted ? size - 0.5 : size).fillColor(SC_INK).text(b.text, m.left, doc.y, { width: W, lineGap: gap, paragraphGap: 4 });
+      });
+      if (evaluators.length) doc.font('Helvetica').fontSize(8.5).fillColor(SC_MUTED).text(`Evaluated by: ${evaluators.join(', ')}`, m.left, doc.y + 6, { width: W });
+    } else card('Remarks', bodyH(size, gap, BLOCK_GAP), (x, y, w) => {
+      let cy = y;
+      blocks.forEach((b, k) => {
+        if (k) cy += BLOCK_GAP;
+        if (b.label) {
+          doc.font('Helvetica-Bold').fontSize(8).fillColor(b.muted ? SC_MUTED : SC_ACCENT)
+            .text(b.label.toUpperCase(), x, cy, { lineBreak: false, characterSpacing: 0.8 });
+          cy += LABEL_H;
+        }
+        doc.font('Helvetica').fontSize(b.muted ? size - 0.5 : size).fillColor(SC_INK)
+          .text(b.text, x, cy, { width: w, lineGap: gap, paragraphGap: 4 });
+        cy = doc.y;
+      });
+      if (evaluators.length) {
+        doc.font('Helvetica').fontSize(8.5).fillColor(SC_MUTED).text(`Evaluated by: ${evaluators.join(', ')}`, x, cy + 6, { width: w, lineBreak: false });
+      }
+    });
   }
 
   // ---- footer on every page: generated time | signature (signature on the last page)

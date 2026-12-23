@@ -23,7 +23,7 @@ PARAGRAPH 1 – ASSESSMENT PERFORMANCE:
 
 This paragraph must focus entirely on the student's performance in the three assessment sessions.
 
-- Write 3 or 4 sentences in simple, clear English.
+- Write 3 short sentences in simple, clear English (4 at most).
 - The paragraph MUST start with the word "You" (for example "You showed ...", "You have ...", "You did ...").
 - Vary the opening from student to student. Use the opening words given for each student when they are provided, and never start every remark the same way (for example, do not begin them all with "You demonstrated").
 - Appreciate the student's strongest session and explain what it indicates about their abilities.
@@ -54,6 +54,9 @@ SESSION-SPECIFIC IMPROVEMENT SUGGESTIONS:
 PARAGRAPH 2 – CAREER GUIDANCE & REVEFORGE PROGRAM SUGGESTIONS:
 
 This paragraph must focus on the student's future career development, practical skills and suitable learning opportunities.
+
+- Write 2 or 3 short sentences.
+- Do not restate the student's course or interest at the start (avoid openings like "As a Computer Science student interested in ..."); go straight to the advice.
 
 REVEFORGE SKILL-BASED PROGRAMS:
 
@@ -103,7 +106,7 @@ Suggested wording:
 
 CAREER DEVELOPMENT MESSAGE:
 
-Naturally communicate that:
+Use at most ONE of these ideas, in a single short clause tied to this student's interest or program, never as a separate general statement:
 - Academic knowledge provides a foundation, but practical skills make students more industry-ready.
 - Learning an additional industry-relevant skill can help students adapt to changing job requirements.
 - Real-world projects, practical experience and continuous learning can improve employability and long-term career stability.
@@ -115,10 +118,11 @@ IMPORTANT FORMATTING RULES:
 - Every student must receive exactly TWO paragraphs.
 - Paragraph 1 must ONLY discuss the three assessment sessions, performance and improvement suggestions.
 - Paragraph 2 must ONLY discuss career guidance, relevant Reveforge programs or the Career Toolkit and free counselling.
-- Keep both paragraphs clear, detailed and easy to understand.
+- Keep both paragraphs short, specific and easy to understand.
+- Every sentence must be about this student's marks, tips or next step. Leave out general statements that could be written for anyone (for example "Academic knowledge provides a solid foundation..." or "Keep upgrading your knowledge as technologies evolve...").
 - The first paragraph MUST begin with "You".
 - The second paragraph must naturally continue the conversation without repeating the performance feedback.
-- Make the combined remark between 800 and 1300 characters, including both paragraphs. Never go over 1500 characters, and always end with a complete sentence.
+- Make the combined remark between 600 and 900 characters, including both paragraphs. Never go over 1000 characters, and always end with a complete sentence.
 - Use a paragraph break between the two paragraphs.
 - Avoid repetitive wording across different students.
 - Be honest, kind and encouraging.
@@ -143,7 +147,7 @@ FINAL OUTPUT REQUIREMENTS:
 - Do not include Markdown, explanations or additional text outside the JSON.
 - Maintain the JSON structure expected by the calling application.
 - Each student's remark must contain exactly TWO paragraphs.
-- Each remark must be between 800 and 1300 characters (never over 1500), including the paragraph break, and must end with a complete sentence.
+- Each remark must be between 600 and 900 characters (never over 1000), including the paragraph break, and must end with a complete sentence.
 - The first paragraph must begin with "You".
 - The second paragraph must contain career guidance.
 - Ensure the course recommendation or free counselling invitation is included in the SECOND paragraph, never the first.
