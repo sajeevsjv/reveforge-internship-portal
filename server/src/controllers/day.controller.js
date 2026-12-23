@@ -9,7 +9,7 @@ import { seatsTaken, addToDay } from '../services/participant.service.js';
 import { previewAssign, commitAssign } from '../services/assign.service.js';
 import { User } from '../models/User.js';
 import { ROUNDS, computeScores } from '../utils/scoring.js';
-import { aiEnabled, generateRemarks } from '../services/ai.service.js';
+import { aiEnabled, generateRemarks, tidyRemarks } from '../services/ai.service.js';
 
 const { ObjectId } = mongoose.Types;
 const str = (v) => (v === undefined || v === null ? '' : String(v).trim());
@@ -460,17 +460,20 @@ export async function suggestRemarks(req, res) {
   if (raw.length > 30) throw new ApiError(400, 'At most 30 students at a time');
 
   const ids = raw.map((r) => str(r?.studentId)).filter((id) => mongoose.isValidObjectId(id));
-  const onDay = new Set((await Student.find({ _id: { $in: ids }, 'internship.day': day._id }).select('_id').lean()).map((s) => String(s._id)));
+  const found = await Student.find({ _id: { $in: ids }, 'internship.day': day._id }).select('course department interestedIn').lean();
+  const byId = new Map(found.map((s) => [String(s._id), s]));
   const items = [];
   for (const r of raw) {
     const id = str(r?.studentId);
-    if (!onDay.has(id)) continue;
+    const st = byId.get(id);
+    if (!st) continue;
     const marks = {};
     for (const k of ROUNDS) {
       const n = r?.[k] === '' || r?.[k] === null || r?.[k] === undefined ? NaN : Number(r[k]);
       marks[k] = Number.isFinite(n) && n >= 0 && n <= day.maxMarks[k] ? n : null;
     }
-    if (ROUNDS.some((k) => marks[k] !== null)) items.push({ id, marks });
+    const course = [st.course, st.department].filter(Boolean).join(', ');
+    if (ROUNDS.some((k) => marks[k] !== null)) items.push({ id, marks, course, interest: st.interestedIn });
   }
   if (!items.length) throw new ApiError(400, 'Enter marks first: remarks are written from the marks.');
 
@@ -555,7 +558,7 @@ export async function saveMarks(req, res) {
       if (n !== old) set[`internship.${r}`] = { marks: n, evaluatedBy: req.user._id, evaluatedAt: now };
     }
     if (has('overallRemarks')) {
-      const remarks = clean(e.overallRemarks);
+      const remarks = tidyRemarks(e.overallRemarks); // keeps paragraph breaks
       if (remarks) set['internship.overallRemarks'] = remarks.slice(0, 500);
       else unset['internship.overallRemarks'] = 1;
     }

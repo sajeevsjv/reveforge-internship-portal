@@ -533,7 +533,7 @@ export default function MarksSheet({ day, onSaved, setNotice }) {
                             </div>
                             <textarea
                               id={`remarks-${s._id}`}
-                              rows={3}
+                              rows={5}
                               maxLength={500}
                               className="input w-full resize-y leading-relaxed"
                               placeholder="How did this student do? Strengths, areas to improve…"
@@ -647,8 +647,8 @@ export default function MarksSheet({ day, onSaved, setNotice }) {
         onConfirm={() => { setAiConfirm(false); suggest(aiCandidates, 'all'); }}
         onCancel={() => setAiConfirm(false)}
       >
-        <p>For present students who have marks and no remarks yet. The AI writes 2–3 sentences from each student’s marks: their strongest round and how to improve the weakest.</p>
-        <p className="mt-2">Only the marks are sent to the AI, never names or phone numbers. Nothing is saved until you review the remarks and click <b>Save</b>.</p>
+        <p>For present students who have marks and no remarks yet. The AI writes two short paragraphs for each: how they did in the three rounds with tips to improve, then career guidance (a matching Reveforge program if their “Interested in” is filled, otherwise the Career Toolkit and free counselling).</p>
+        <p className="mt-2">Only marks, course and “Interested in” are sent to the AI, never names, phone numbers or colleges. Nothing is saved until you review the remarks and click <b>Save</b>.</p>
       </ConfirmDialog>
     </>
   );

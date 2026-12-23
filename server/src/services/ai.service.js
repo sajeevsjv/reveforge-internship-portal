@@ -1,5 +1,6 @@
 import { env } from '../config/env.js';
 import { ApiError } from '../utils/ApiError.js';
+import { remarksInstructions } from './ai.prompt.js';
 
 const ROUNDS = [
   ['aptitude', 'Aptitude & Logical reasoning (written test)'],
@@ -85,6 +86,16 @@ async function post(target, body, withThinking) {
   const res = await fetch(target.url, { method: 'POST', headers: headers(), body: JSON.stringify(payload), signal: AbortSignal.timeout(40_000) });
   if (res.ok) console.log(`AI remarks: ${target.model} answered in ${((Date.now() - started) / 1000).toFixed(1)}s`);
   return res;
+}
+
+/** Keeps paragraph breaks (two paragraphs), tidies spaces inside each paragraph. */
+export function tidyRemarks(text) {
+  return String(text ?? '')
+    .replace(/\r\n?/g, '\n')
+    .split(/\n\s*\n/)
+    .map((p) => p.replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .join('\n\n');
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -188,29 +199,12 @@ async function callGemini(body) {
   throw new ApiError(502, 'The AI service refused the request: check that GEMINI_API_KEY is a valid Gemini API key.');
 }
 
-const INSTRUCTIONS = `You write short evaluator remarks for a one-day assessment internship run by ${env.org.name}, an IT training institute in Kerala, India.
-Students are college students. The assessment measures their current level in three rounds; there is NO pass or fail and no grade.
-For each student you get the marks per round and the maximum for each round.
-Write each remark the way a caring, experienced teacher speaks to a student: warm, direct and personal.
-- Write 3 or 4 sentences (under 450 characters) per student, in simple English, speaking to the student in the second person.
-- The remark MUST start with the word "You" (for example "You showed ...", "You have ...", "You did ...").
-- First appreciate the strongest round and what it says about them.
-- Then name the weakest round and give 1 or 2 specific, practical steps they can start this week, matched to that round:
-  - Aptitude & Logical reasoning: e.g. solve 10-15 timed aptitude questions daily (percentages, ratios, time and work, number series), revise shortcuts, practise puzzles and seating arrangements, take a weekly mock test and review the mistakes.
-  - Group Discussion: e.g. read the news or an editorial daily and summarise it aloud in 2 minutes, practise GDs with friends on current topics, open with a clear point, back it with an example, and listen and build on others' points.
-  - HR Interview: e.g. prepare and rehearse answers to "Tell me about yourself", strengths, weaknesses and goals, use the STAR method with real examples from projects, record mock interviews to improve eye contact, posture and clarity.
-  Pick and phrase these naturally; do not copy the list word for word.
-- If all rounds are strong, suggest how to go further (harder practice, leading discussions, building projects to talk about).
-- End with a short line of encouragement or belief in them.
-- Be honest but kind. Never say pass, fail, grade, rank, or compare with other students.
-- Base everything only on the marks given; do not invent facts, names, courses or behaviour.
-- Vary the wording between students.
-Round with no marks: say it was not assessed only if relevant.
-Return JSON only.`;
+const INSTRUCTIONS = remarksInstructions(env.org.name);
 
 /**
- * items: [{ id, marks: { aptitude, gd, hr } }] (numbers or null), maxMarks: { aptitude, gd, hr }.
- * Only marks are sent to the AI: no names, phone numbers or other personal details.
+ * items: [{ id, marks: { aptitude, gd, hr }, course?, interest? }] (marks: numbers or null),
+ * maxMarks: { aptitude, gd, hr }. Sent to the AI: marks, course and stated interest only;
+ * never names, phone numbers, emails or colleges.
  * Returns Map(id -> remark text).
  */
 export async function generateRemarks(items, maxMarks, { commonRemarks } = {}) {
@@ -221,16 +215,21 @@ export async function generateRemarks(items, maxMarks, { commonRemarks } = {}) {
       const m = it.marks[k];
       return typeof m === 'number' ? `${label}: ${m}/${maxMarks[k]} (${Math.round((m / maxMarks[k]) * 100)}%)` : `${label}: not assessed`;
     });
-    return `Student ${i + 1}: ${parts.join('; ')}`;
+    const course = it.course ? `Course: ${String(it.course).slice(0, 80)}` : 'Course: not provided';
+    const interest = it.interest ? `Career interest: ${String(it.interest).slice(0, 120)}` : 'Career interest: not provided';
+    return `Student ${i + 1}: ${parts.join('; ')}. ${course}. ${interest}.`;
   });
   const context = commonRemarks ? `\nThe evaluators' note about the whole batch (for context, don't repeat it): ${commonRemarks.slice(0, 500)}` : '';
 
   const body = {
     systemInstruction: { parts: [{ text: INSTRUCTIONS }] },
-    contents: [{ role: 'user', parts: [{ text: `${lines.join('\n')}${context}` }] }],
+    contents: [{
+      role: 'user',
+      parts: [{ text: `${lines.join('\n')}${context}\n\nReturn a JSON array with one object per student: {"student": <number>, "remark": "<paragraph 1>\\n\\n<paragraph 2>"}.` }],
+    }],
     generationConfig: {
       temperature: 0.8,
-      maxOutputTokens: 260 * items.length + 200,
+      maxOutputTokens: 400 * items.length + 300,
       responseMimeType: 'application/json',
       responseSchema: {
         type: 'ARRAY',
@@ -254,7 +253,7 @@ export async function generateRemarks(items, maxMarks, { commonRemarks } = {}) {
   const out = new Map();
   for (const r of Array.isArray(rows) ? rows : []) {
     const it = items[Number(r?.student) - 1];
-    const remark = typeof r?.remark === 'string' ? r.remark.replace(/\s+/g, ' ').trim().slice(0, 500) : '';
+    const remark = typeof r?.remark === 'string' ? tidyRemarks(r.remark).slice(0, 500) : '';
     if (it && remark) out.set(it.id, remark);
   }
   return out;
