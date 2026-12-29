@@ -13,6 +13,11 @@ import AddStudentDialog from '../components/AddStudentDialog';
 import LogCallDrawer from '../components/LogCallDrawer';
 import { CALL_TABS, CallOutcome, FollowUp, PhoneLinks } from '../components/callLabels';
 import { formatDateTime, formatDay } from '../utils/format';
+import WarningCards from '../components/WarningCards';
+import CourseLine from '../components/CourseLine';
+
+const MISSING_LABELS = { course: 'a course', interest: '“Interested in”', email: 'an email' };
+
 
 
 export default function Students() {
@@ -46,7 +51,8 @@ export default function Students() {
     placeholderData: keepPreviousData,
   });
 
-  const activeFilters = Object.keys(FILTER_DEFS).filter((k) => params.get(k)).length + (params.get('q') ? 1 : 0);
+  const missing = MISSING_LABELS[params.get('missing')] ? params.get('missing') : '';
+  const activeFilters = Object.keys(FILTER_DEFS).filter((k) => params.get(k)).length + (params.get('q') ? 1 : 0) + (missing ? 1 : 0);
 
   // Calling mode: ring students about one internship day and note whether they can come.
   const callingId = isAdmin ? params.get('calling') || '' : '';
@@ -66,6 +72,11 @@ export default function Students() {
   const drawerStudent = drawer?.queue[drawer.index];
 
   const hasFilters = activeFilters > 0;
+  const { data: warnings } = useQuery({
+    queryKey: ['warnings'],
+    queryFn: () => api.get('/stats/warnings').then((r) => r.data.cards),
+    enabled: !callingId,
+  });
   const [adding, setAdding] = useState(false);
 
   return (
@@ -81,6 +92,7 @@ export default function Students() {
         )}
       />
       <AddStudentDialog open={adding} onClose={() => setAdding(false)} />
+      {!callingId && !missing && <WarningCards cards={warnings} />}
 
       {isAdmin && (
         <div className={`card mb-4 p-3 sm:p-4 ${callingId ? 'border-violet-300 bg-violet-50/40' : ''}`}>
@@ -139,6 +151,13 @@ export default function Students() {
         <StudentFilters options={filters} values={Object.fromEntries(params)} onChange={(k, v) => update({ [k]: v })} />
       </div>
 
+      {missing && (
+        <div className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900">
+          <span>Showing students without {MISSING_LABELS[missing]}{missing === 'course' && isAdmin ? '. Open a student and click Edit to add it.' : '.'}</span>
+          <button className="font-medium hover:underline" onClick={() => update({ missing: '' })}>Show all ✕</button>
+        </div>
+      )}
+
       <div className="mb-3 flex items-center justify-between gap-3 px-1 text-sm">
         <span className="text-slate-600">
           <b className="text-ink">{data ? data.total.toLocaleString('en-IN') : '…'}</b> {hasFilters ? 'matching' : 'total'} student{data?.total === 1 ? '' : 's'}
@@ -179,7 +198,7 @@ export default function Students() {
                       </td>
                       <td className="td">
                         <div className="max-w-[220px] truncate" title={s.college?.name}>{s.college?.name}</div>
-                        <div className="max-w-[220px] truncate text-xs text-slate-500">{s.course}{s.department && ` · ${s.department}`}{s.year ? ` · ${ordinalYear(s.year)}` : ''}</div>
+                        <div className="max-w-[220px] truncate text-xs text-slate-500"><CourseLine s={s} year /></div>
                       </td>
                       <td className="td">
                         <div className="flex flex-wrap items-center gap-1.5">
@@ -230,7 +249,7 @@ export default function Students() {
                     </td>
                     <td className="td">
                       <div className="max-w-[260px] truncate" title={s.college?.name}>{s.college?.name}</div>
-                      <div className="max-w-[260px] truncate text-xs text-slate-500">{s.course}{s.department && ` · ${s.department}`}</div>
+                      <div className="max-w-[260px] truncate text-xs text-slate-500"><CourseLine s={s} /></div>
                     </td>
                     <td className="td whitespace-nowrap">
                       {ordinalYear(s.year)}

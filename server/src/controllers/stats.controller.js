@@ -2,6 +2,7 @@ import { Student } from '../models/Student.js';
 import { InternshipDay } from '../models/InternshipDay.js';
 import { env } from '../config/env.js';
 import { countsFor, todayUtc } from './day.controller.js';
+import { globalWarnings } from '../services/warnings.service.js';
 
 const countBy = (field, match = {}) =>
   Student.aggregate([
@@ -70,3 +71,9 @@ export async function dashboard(_req, res) {
     },
   });
 }
+
+/** Warning cards for the Students list and the dashboard. */
+export async function warnings(req, res) {
+  res.json({ cards: await globalWarnings({ admin: req.user.role === 'admin' }) });
+}
+

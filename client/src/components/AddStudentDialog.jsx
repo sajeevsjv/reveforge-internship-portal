@@ -40,7 +40,7 @@ export default function AddStudentDialog({ open, onClose }) {
   const save = useMutation({
     mutationFn: (body) => api.post('/students', body).then((r) => r.data),
     onSuccess: (student) => {
-      ['students', 'student-filters', 'colleges', 'college-match', 'dashboard', 'candidates'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+      ['students', 'student-filters', 'colleges', 'college-match', 'dashboard', 'candidates', 'warnings'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
       setAdded(student);
       // Keep college/course/year filled: the next student is usually from the same batch.
       setForm((f) => ({ ...EMPTY, collegeName: f.collegeName, course: f.course, department: f.department, year: f.year, yearOfPassing: f.yearOfPassing }));
@@ -99,7 +99,7 @@ export default function AddStudentDialog({ open, onClose }) {
         <div className="overflow-y-auto px-6 py-5">
           {added && (
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
-              <span><span className="font-medium">{added.name}</span> was added. Add the next one, or close.</span>
+              <span><span className="font-medium">{added.name}</span> was added{!added.course && ' without a course'}. Add the next one, or close.</span>
               <Link to={`/students/${added._id}`} className="font-medium underline" onClick={onClose}>View profile</Link>
             </div>
           )}
@@ -145,7 +145,12 @@ export default function AddStudentDialog({ open, onClose }) {
             <datalist id="add-college-list">
               {colleges?.map((c) => <option key={c._id} value={c.name} />)}
             </datalist>
-            {field('course', 'Course', { required: true, input: { placeholder: 'e.g. B.Tech, BCA, B.Sc' } })}
+            {field('course', 'Course', {
+              input: { placeholder: 'e.g. B.Tech, BCA, B.Sc' },
+              hint: !form.course.trim() && (
+                <p className="mt-1 text-xs text-amber-700">Optional, but without it AI remarks can't suggest matching programs. You can add it later.</p>
+              ),
+            })}
             {field('department', 'Department / Branch', { input: { placeholder: 'e.g. Computer Science' } })}
             {field('year', 'Year of study', { input: { type: 'number', min: 1, max: 6, placeholder: 'e.g. 3' } })}
             {field('yearOfPassing', 'Year of passing', { input: { type: 'number', min: 2000, max: 2100, placeholder: 'e.g. 2027' } })}

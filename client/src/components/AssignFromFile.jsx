@@ -102,7 +102,7 @@ export default function AssignFromFile({ day, onAssigned, setNotice }) {
         <p className="mb-1 font-medium text-slate-800">{file ? file.name : `Upload the list of students selected for ${day.title}`}</p>
         <p className="mb-4 max-w-2xl text-sm text-slate-500">
           Excel (.xlsx) or CSV. Only a <b>Phone</b> column is required: students are matched by phone number.
-          To add students who aren't in the portal yet, also include <b>Name, College and Course</b> (other columns like Branch, Year, Place are optional).
+          To add students who aren't in the portal yet, also include <b>Name and College</b>. Course is recommended (needed for program suggestions in AI remarks); Branch, Year, Place are optional.
         </p>
         <div className="flex gap-2">
           <button className="btn-primary" disabled={busy} onClick={() => inputRef.current?.click()}>
@@ -156,7 +156,7 @@ export default function AssignFromFile({ day, onAssigned, setNotice }) {
               </label>
             ) : (
               <p className="mb-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-800">
-                {c.new} student(s) are not in the portal. To add them, the file needs Name, College and Course columns. Or import them first via “Import Students”.
+                {c.new} student(s) are not in the portal. To add them, the file needs Name and College columns. Or import them first via “Import Students”.
               </p>
             )
           )}

@@ -22,7 +22,8 @@ export const FIELD_ALIASES = {
   interestedIn: ['interestedin', 'interest', 'interests', 'areaofinterest', 'interesteddomain'],
   place: ['place', 'location', 'city', 'town', 'hometown', 'native'],
 };
-export const REQUIRED_FIELDS = ['name', 'phone', 'college', 'course'];
+// Course is optional: rows without it are imported and flagged so it can be added later.
+export const REQUIRED_FIELDS = ['name', 'phone', 'college'];
 
 const headerKey = (h) => String(h).toLowerCase().replace(/[^a-z0-9]/g, '');
 
@@ -41,7 +42,7 @@ export function mapHeaders(headers) {
 
 /**
  * Parses + validates a .csv / .xlsx student file. Nothing is written to the database.
- * required: columns that must exist. Rows missing name/college/course are errors only when
+ * required: columns that must exist. Rows missing name/college are errors only when
  * those columns are required; otherwise the row is kept and flagged `incomplete`.
  */
 export async function parseStudentFile(buffer, fileName, { required = REQUIRED_FIELDS } = {}) {
@@ -74,7 +75,7 @@ export async function parseStudentFile(buffer, fileName, { required = REQUIRED_F
     const incomplete = [];
     if (!rawPhone) problems.push('phone is empty');
     else if (!phone) problems.push(`invalid phone "${rawPhone}"`);
-    for (const [field, value] of [['name', name], ['college', collegeName], ['course', course]]) {
+    for (const [field, value] of [['name', name], ['college', collegeName]]) {
       if (value) continue;
       if (isRequired(field)) problems.push(`${field} is empty`);
       else incomplete.push(field);
@@ -104,7 +105,7 @@ export async function parseStudentFile(buffer, fileName, { required = REQUIRED_F
       phone,
       email: email.value,
       collegeName,
-      course,
+      course: course || undefined, // never blanks an existing student's course
       department: formatDepartment(get(rec, 'department')),
       year: year ?? undefined,
       yearOfPassing: yearOfPassing ?? undefined,
@@ -114,7 +115,8 @@ export async function parseStudentFile(buffer, fileName, { required = REQUIRED_F
     });
   });
 
-  return { headers, mapping, ignored, totalRows: records.length, rows, errors, warnings };
+  const noCourse = rows.filter((r) => !r.course).length;
+  return { headers, mapping, ignored, totalRows: records.length, rows, errors, warnings, noCourse };
 }
 
 /** Preview: parse + tell how many are new vs already in the database. */
@@ -140,6 +142,7 @@ export async function previewImport(buffer, fileName) {
     sample: parsed.rows.slice(0, 25).map((r) => ({ ...r, existing: existingSet.has(r.phone) })),
     errors: parsed.errors,
     warnings: parsed.warnings,
+    noCourse: parsed.noCourse,
   };
 }
 
@@ -242,5 +245,5 @@ export async function importStudents(buffer, { fileName, userId } = {}) {
   log.errors = errors.slice(0, 1000);
   log.warnings = parsed.warnings.slice(0, 1000);
   await log.save();
-  return log.toObject();
+  return { ...log.toObject(), noCourse: parsed.noCourse };
 }

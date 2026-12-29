@@ -11,6 +11,7 @@ import { User } from '../models/User.js';
 import { CallLog } from '../models/CallLog.js';
 import { ROUNDS, computeScores } from '../utils/scoring.js';
 import { aiEnabled, generateRemarks, fitRemarks } from '../services/ai.service.js';
+import { dayWarnings } from '../services/warnings.service.js';
 
 const { ObjectId } = mongoose.Types;
 const str = (v) => (v === undefined || v === null ? '' : String(v).trim());
@@ -109,6 +110,12 @@ export async function getDay(req, res) {
     canEvaluate: canEdit,
     aiRemarks: aiEnabled(),
   });
+}
+
+/** Warning cards for the day page and the scorecard download. */
+export async function getDayWarnings(req, res) {
+  const day = await loadDay(req.params.id);
+  res.json(await dayWarnings(day, { admin: req.user.role === 'admin' }));
 }
 
 function readMaxMarks(body, current = {}) {

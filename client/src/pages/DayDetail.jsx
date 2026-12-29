@@ -16,6 +16,8 @@ import { useAuth } from '../context/AuthContext';
 import { formatDateTime, formatDayLong, ordinalYear, todayInput, toInputDate } from '../utils/format';
 import { PhoneLinks } from '../components/callLabels';
 import { ROUNDS } from '../utils/scoring';
+import WarningCards from '../components/WarningCards';
+import CourseLine from '../components/CourseLine';
 
 const ASSIGNABLE = ['eligible', 'absent'];
 
@@ -180,7 +182,7 @@ function ParticipantsTab({ day, isAdmin, onChanged, setNotice, onOpenMarks }) {
                     </td>
                     <td className="td">
                       <div className="max-w-[220px] truncate" title={s.college?.name}>{s.college?.name}</div>
-                      <div className="text-xs text-slate-500">{s.course}{s.year && ` · ${ordinalYear(s.year)}`}</div>
+                      <div className="text-xs text-slate-500"><CourseLine s={{ course: s.course, year: s.year }} year /></div>
                     </td>
                     <td className="td hidden lg:table-cell">{s.interestedIn || '—'}</td>
                     <td className="td">
@@ -341,7 +343,7 @@ function CallsTab({ day, seatsLeft, available, setNotice, onAdded }) {
                   </td>
                   <td className="td">
                     <div className="max-w-[240px] truncate" title={s.college?.name}>{s.college?.name}</div>
-                    <div className="max-w-[240px] truncate text-xs text-slate-500">{s.course}{s.department && ` · ${s.department}`}</div>
+                    <div className="max-w-[240px] truncate text-xs text-slate-500"><CourseLine s={s} /></div>
                   </td>
                   <td className="td max-w-[280px] text-xs text-slate-600"><div className="line-clamp-2 whitespace-pre-line">{s.call?.remarks || '—'}</div></td>
                   <td className="td whitespace-nowrap text-xs text-slate-500">{formatDateTime(s.call?.at)}{s.call?.by && <div>{s.call.by}</div>}</td>
@@ -500,7 +502,7 @@ function AddStudentsTab({ day, seatsLeft, onAdded, setNotice }) {
                       <div className="text-xs tabular-nums text-slate-500">{s.phone}</div>
                     </td>
                     <td className="td max-w-[200px] truncate" title={s.college?.name}>{s.college?.name}</td>
-                    <td className="td">{s.course}{s.department && <div className="text-xs text-slate-500">{s.department}</div>}</td>
+                    <td className="td">{s.course || <span className="rounded bg-amber-100 px-1 py-px text-[10px] font-semibold text-amber-800">No course</span>}{s.department && <div className="text-xs text-slate-500">{s.department}</div>}</td>
                     <td className="td whitespace-nowrap">{ordinalYear(s.year)}</td>
                     <td className="td">{s.interestedIn || '—'}</td>
                     <td className="td">{s.place || '—'}</td>
@@ -552,9 +554,15 @@ export default function DayDetail() {
     queryFn: () => api.get(`/days/${id}/calls/available`).then((r) => r.data),
     enabled: Boolean(isAdmin && day && day.status !== 'completed'),
   });
+  // Things to fix before scorecards go out: missing course, remarks, call follow-ups.
+  const { data: warnings } = useQuery({
+    queryKey: ['day-warnings', id],
+    queryFn: () => api.get(`/days/${id}/warnings`).then((r) => r.data),
+    enabled: Boolean(day),
+  });
 
   const refresh = () => {
-    ['day', 'participants', 'candidates', 'days', 'students', 'dashboard', 'student', 'day-available'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+    ['day', 'participants', 'candidates', 'days', 'students', 'dashboard', 'student', 'day-available', 'day-warnings', 'warnings'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
   };
 
   if (isLoading) return <Spinner page />;
@@ -654,9 +662,14 @@ export default function DayDetail() {
                 'The same scorecard as each student’s own download, with their remarks and the common remarks',
                 'Files are numbered in name order, e.g. 01-ananya-menon-3210.pdf',
               ],
-              note: c.scored < c.present
-                ? `${c.present - c.scored} present student(s) don't have all three marks yet: students with no marks are left out, and partly marked ones show “Incomplete”.`
-                : null,
+              note: [
+                c.scored < c.present
+                  ? `${c.present - c.scored} present student(s) don't have all three marks yet: students with no marks are left out, and partly marked ones show “Incomplete”.`
+                  : null,
+                warnings?.counts.noRemarks ? `${warnings.counts.noRemarks} scorecard(s) have no personal remarks.` : null,
+                warnings?.counts.scorecardNoCourse ? `${warnings.counts.scorecardNoCourse} student(s) have no course, so their scorecard shows no course.` : null,
+                warnings && warnings.counts.scoredPresent && !warnings.counts.commonRemarks ? 'No common remarks are added for this day.' : null,
+              ].filter(Boolean),
             })}>All scorecards (ZIP)</button>
           )}
           <button className="btn-secondary" onClick={() => download({
@@ -735,6 +748,8 @@ export default function DayDetail() {
           </div>
         ))}
       </div>
+
+      <WarningCards key={id} cards={warnings?.cards} />
 
       <div className="mb-4 flex gap-1 overflow-x-auto shadow-[inset_0_-1px_0_#e2e8f0] [scrollbar-width:none]">
         {[

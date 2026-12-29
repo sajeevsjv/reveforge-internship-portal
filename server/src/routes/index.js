@@ -46,6 +46,7 @@ router.delete('/users/:id', admin, users.deleteUser);
 
 // Dashboard
 router.get('/stats/dashboard', stats.dashboard);
+router.get('/stats/warnings', stats.warnings);
 
 // CSV import (admin)
 router.get('/import/template', admin, imp.template);
@@ -75,6 +76,7 @@ router.delete('/colleges/:id', admin, colleges.deleteCollege);
 router.get('/days', days.listDays);
 router.post('/days', admin, days.createDay);
 router.get('/days/:id', days.getDay);
+router.get('/days/:id/warnings', days.getDayWarnings);
 router.patch('/days/:id', admin, days.updateDay);
 router.patch('/days/:id/status', admin, days.setDayStatus);
 router.delete('/days/:id', admin, days.deleteDay);

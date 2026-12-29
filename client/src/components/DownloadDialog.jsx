@@ -15,7 +15,7 @@ export const slug = (s) => String(s || 'file').toLowerCase().replace(/[^a-z0-9]+
 /**
  * Asks for confirmation before every download.
  * Usage: const download = useDownload();
- *        download({ url, fileName, title, details: ['…'], note })
+ *        download({ url, fileName, title, details: ['…'], note })  // note: text or a list of warnings
  */
 export function DownloadProvider({ children }) {
   const [request, setRequest] = useState(null);
@@ -89,7 +89,11 @@ export function DownloadProvider({ children }) {
                   ))}
                 </ul>
               )}
-              {request.note && <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">{request.note}</p>}
+              {[].concat(request.note || []).length > 0 && (
+                <div className="mt-3 space-y-1 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                  {[].concat(request.note).map((n) => <p key={n}>⚠ {n}</p>)}
+                </div>
+              )}
               {error && <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
 
               <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">

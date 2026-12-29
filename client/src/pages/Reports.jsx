@@ -13,6 +13,7 @@ import { formatDay, ordinalYear } from '../utils/format';
 import { ROUNDS, ROUND_SHORT } from '../utils/scoring';
 import { useAuth } from '../context/AuthContext';
 import { CALL_TABS, CallOutcome, FollowUp } from '../components/callLabels';
+import CourseLine from '../components/CourseLine';
 
 const SCORE_KEYS = ['day', 'from', 'to', 'minPercentage', 'maxPercentage', 'minAptitude', 'minGd', 'minHr', 'assessed', 'callStatus'];
 
@@ -212,7 +213,7 @@ export default function Reports() {
                       </td>
                       <td className="td">
                         <div className="max-w-[240px] truncate" title={st.college?.name}>{st.college?.name}</div>
-                        <div className="max-w-[240px] truncate text-xs text-slate-500">{st.course}{st.year && ` · ${ordinalYear(st.year)}`}</div>
+                        <div className="max-w-[240px] truncate text-xs text-slate-500"><CourseLine s={{ course: st.course, year: st.year }} year /></div>
                       </td>
                       <td className="td whitespace-nowrap">
                         {day ? formatDay(day.date) : <StatusBadge status={st.internshipStatus} />}

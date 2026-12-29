@@ -32,8 +32,13 @@ export function buildStudentFilter(q) {
   if (str(q.yearOfPassing) && !Number.isNaN(Number(q.yearOfPassing))) filter.yearOfPassing = Number(q.yearOfPassing);
   if (STUDENT_STATUSES.includes(str(q.status))) filter.internshipStatus = str(q.status);
   if (isId(str(q.day))) filter['internship.day'] = str(q.day);
+  // "Missing" filters, e.g. ?missing=course lists students whose course isn't added yet.
+  const missing = MISSING_FIELDS[str(q.missing)];
+  if (missing) filter[missing] = { $in: [null, ''] };
   return filter;
 }
+
+export const MISSING_FIELDS = { course: 'course', interest: 'interestedIn', email: 'email' };
 
 const SORTS = {
   name: { name: 1 },
@@ -130,8 +135,10 @@ function profileUpdate(body) {
     else unset.email = 1;
   }
   if (has('course')) {
-    set.course = clean(body.course);
-    if (!set.course) throw new ApiError(400, 'Course is required');
+    // Optional: some colleges send lists without courses. Blank clears it.
+    const c = clean(body.course);
+    if (c) set.course = c;
+    else unset.course = 1;
   }
   if (has('college')) {
     if (!isId(str(body.college))) throw new ApiError(400, 'Invalid college');
@@ -164,7 +171,7 @@ export async function createStudent(req, res) {
   // Check everything first: a new college is only created once the student can be saved,
   // so a failed save never leaves an empty college behind.
   const { set } = profileUpdate(body);
-  const labels = { name: 'Name', phone: 'Phone', course: 'Course' };
+  const labels = { name: 'Name', phone: 'Phone' };
   for (const f of Object.keys(labels)) {
     if (!set[f]) throw new ApiError(400, `${labels[f]} is required`);
   }

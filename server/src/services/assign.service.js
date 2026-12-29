@@ -9,7 +9,7 @@ import { seatsTaken, assignBlocker, addToDay } from './participant.service.js';
 export const CATEGORIES = {
   assign: 'Will be assigned',
   new: 'Not in portal: will be added and assigned',
-  missing_info: 'Not in portal: name, college or course missing, so cannot be added',
+  missing_info: 'Not in portal: name or college missing, so cannot be added',
   on_this_day: 'Already on this day',
   other_day: 'Already assigned to another day',
   completed: 'Already completed the internship',
@@ -76,7 +76,7 @@ export async function previewAssign(day, buffer, fileName) {
     counts,
     labels: CATEGORIES,
     seatsLeft,
-    canCreate: Boolean(mapping.name && mapping.college && mapping.course),
+    canCreate: Boolean(mapping.name && mapping.college),
     rows: rows.map(({ parsed, studentId, ...r }) => r), // eslint-disable-line no-unused-vars
     warnings,
   };

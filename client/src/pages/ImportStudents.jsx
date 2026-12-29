@@ -5,6 +5,7 @@ import { api, errorMessage } from '../api/client';
 import { useDownload } from '../components/DownloadDialog';
 import PageHeader from '../components/PageHeader';
 import { formatDateTime, ordinalYear } from '../utils/format';
+import { WarningCard } from '../components/WarningCards';
 
 const FIELD_LABELS = {
   name: 'Name', phone: 'Phone', email: 'Email', college: 'College', course: 'Course', department: 'Department',
@@ -46,7 +47,7 @@ export default function ImportStudents() {
   const preview = useMutation({ mutationFn: (f) => post('/import/preview', f) });
   const commit = useMutation({
     mutationFn: (f) => post('/import/students', f),
-    onSuccess: () => ['students', 'student-filters', 'dashboard', 'import-logs', 'colleges'].forEach((k) => qc.invalidateQueries({ queryKey: [k] })),
+    onSuccess: () => ['students', 'student-filters', 'dashboard', 'import-logs', 'colleges', 'warnings'].forEach((k) => qc.invalidateQueries({ queryKey: [k] })),
   });
 
   const choose = (f) => {
@@ -86,7 +87,7 @@ export default function ImportStudents() {
       >
         <p className="mb-1 font-medium text-slate-800">{file ? file.name : 'Drag & drop an Excel (.xlsx) or CSV file here'}</p>
         <p className="mb-4 text-sm text-slate-500">
-          Required columns: Name, Phone, College, Course. Optional: Email, Branch/Department, Year, Year of passing, Interested in, Place.
+          Required columns: Name, Phone, College. Recommended: Course (needed for program suggestions in AI remarks). Optional: Email, Branch/Department, Year, Year of passing, Interested in, Place.
           <br />Old .xls files: open in Excel and use <i>Save As → Excel Workbook (.xlsx)</i>.
         </p>
         <div className="flex gap-2">
@@ -131,6 +132,13 @@ export default function ImportStudents() {
             </div>
           </div>
 
+          {p.noCourse > 0 && (
+            <WarningCard
+              title={p.mapping.course ? `${p.noCourse} row(s) have no course` : 'This file has no Course column'}
+              text={`${p.mapping.course ? 'These students' : `All ${p.validRows} students`} will be imported without a course. Existing students keep the course they already have. Add the course later so AI remarks can suggest matching programs.`}
+            />
+          )}
+
           <IssueList title="Rows that will be skipped" items={p.errors} tone="border-red-200 bg-red-50 text-red-800"
             render={(e) => <li key={e.row}>Row {e.row}{e.name && ` (${e.name})`}: {e.reason}</li>} />
           <IssueList title="Warnings (row still imported)" items={p.warnings} tone="border-amber-200 bg-amber-50 text-amber-800"
@@ -149,7 +157,7 @@ export default function ImportStudents() {
                     <td className="td font-medium">{s.name}</td>
                     <td className="td tabular-nums">{s.phone}</td>
                     <td className="td">{s.email || '—'}</td>
-                    <td className="td">{s.course}</td>
+                    <td className="td">{s.course || <span className="rounded bg-amber-100 px-1 py-px text-[10px] font-semibold text-amber-800">No course</span>}</td>
                     <td className="td">{s.department || '—'}</td>
                     <td className="td whitespace-nowrap">{ordinalYear(s.year)}</td>
                     <td className="td">{s.yearOfPassing || '—'}</td>
@@ -183,6 +191,15 @@ export default function ImportStudents() {
             <Stat label="Failed" value={r.failed} tone={r.failed ? 'text-red-600' : 'text-ink'} />
             <Stat label="New colleges" value={r.collegesCreated} />
           </div>
+          {r.noCourse > 0 && (
+            <div className="mt-4">
+              <WarningCard
+                title={`${r.noCourse} imported row(s) had no course`}
+                text="Add their course so AI remarks can suggest matching Reveforge programs."
+                actions={[{ label: 'Show students without a course', to: '/students?missing=course' }]}
+              />
+            </div>
+          )}
           <IssueList title="Failed rows" items={r.errors} tone="border-red-200 bg-red-50 text-red-800"
             render={(e, i) => <li key={i}>Row {e.row}{e.name && ` (${e.name})`}: {e.reason}</li>} />
           <div className="mt-6 flex gap-2">

@@ -82,6 +82,8 @@ export default function LogCallDrawer({ open, student, day, onClose, onSaved, on
       qc.invalidateQueries({ queryKey: ['students'] });
       qc.invalidateQueries({ queryKey: ['student-calls', student._id] });
       qc.invalidateQueries({ queryKey: ['day-available', day._id] });
+      qc.invalidateQueries({ queryKey: ['day-warnings', day._id] });
+      qc.invalidateQueries({ queryKey: ['warnings'] });
       onSaved?.(data.summary);
       if (vars.next && hasNext) onNext();
       else onClose();

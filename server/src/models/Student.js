@@ -57,7 +57,7 @@ const studentSchema = new Schema(
     },
     email: { type: String, trim: true, lowercase: true, match: [EMAIL_RE, 'Invalid email'] }, // optional
     college: { type: Schema.Types.ObjectId, ref: 'College', required: true },
-    course: { type: String, required: true, trim: true },       // BCA, B.Com, B.Sc Computer Science...
+    course: { type: String, trim: true },                       // optional; BCA, B.Com, B.Sc Computer Science...
     department: { type: String, trim: true },                   // branch / subject
     year: { type: Number, min: 1, max: 6 },                     // current year of study
     yearOfPassing: { type: Number, min: 1990, max: 2100 },

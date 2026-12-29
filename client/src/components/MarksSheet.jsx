@@ -6,6 +6,7 @@ import Spinner from './Spinner';
 import ConfirmDialog from './ConfirmDialog';
 import { ROUNDS, ROUND_LABELS, ROUND_SHORT, computeScores, maxTotal } from '../utils/scoring';
 import { formatDayLong, todayInput, toInputDate } from '../utils/format';
+import CourseLine from './CourseLine';
 
 const toNum = (v) => (v === '' || v === null || v === undefined ? null : Number(v));
 const FIELDS = [...ROUNDS, 'overallRemarks'];
@@ -414,7 +415,7 @@ export default function MarksSheet({ day, onSaved, setNotice }) {
                     <td className="td">
                       <Link to={`/students/${s._id}`} state={backTo} className="font-medium text-ink hover:text-violet-700">{s.name}</Link>
                       <div className="max-w-[240px] truncate text-xs text-slate-500" title={s.college?.name}>
-                        {s.course}{s.college?.name && ` · ${s.college.name}`}
+                        <CourseLine s={{ course: s.course, department: s.college?.name }} />
                       </div>
                     </td>
                     <td className="td">

@@ -236,7 +236,10 @@ function statBoxes(doc, stats) {
 
 const marksOf = (s, r) => s.internship?.[r]?.marks;
 // Skip the department when the course name already contains it ("B.Sc Computer Science" + "Computer Science").
-const courseText = (s) => (s.department && !String(s.course).toLowerCase().includes(s.department.toLowerCase()) ? `${s.course} / ${s.department}` : s.course);
+const courseText = (s) => {
+  if (!s.course) return s.department || '';
+  return s.department && !String(s.course).toLowerCase().includes(s.department.toLowerCase()) ? `${s.course} / ${s.department}` : s.course;
+};
 const pctText = (v) => (v == null ? '' : `${v}%`);
 
 // ------------------------------------------------------------------ student scorecard

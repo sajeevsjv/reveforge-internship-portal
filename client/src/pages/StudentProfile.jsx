@@ -10,12 +10,14 @@ import { useAuth } from '../context/AuthContext';
 import { ROUNDS, ROUND_LABELS } from '../utils/scoring';
 import { formatDateTime, formatDay, formatDayLong, ordinalYear } from '../utils/format';
 import { CallOutcome, FollowUp } from '../components/callLabels';
+import { WarningCard } from '../components/WarningCards';
+import CourseLine from '../components/CourseLine';
 
 const FIELDS = [
   { key: 'name', label: 'Name', required: true },
   { key: 'phone', label: 'Phone', required: true },
   { key: 'email', label: 'Email (optional)' },
-  { key: 'course', label: 'Course', required: true },
+  { key: 'course', label: 'Course' },
   { key: 'department', label: 'Department / Branch' },
   { key: 'year', label: 'Year of study', type: 'number' },
   { key: 'yearOfPassing', label: 'Year of passing', type: 'number' },
@@ -44,6 +46,8 @@ function EditForm({ student, colleges, onDone }) {
       qc.invalidateQueries({ queryKey: ['student', student._id] });
       qc.invalidateQueries({ queryKey: ['students'] });
       qc.invalidateQueries({ queryKey: ['student-filters'] });
+      qc.invalidateQueries({ queryKey: ['warnings'] });
+      qc.invalidateQueries({ queryKey: ['day-warnings'] });
       onDone();
     },
   });
@@ -215,6 +219,9 @@ export default function StudentProfile() {
   const i = s.internship;
   const attended = i?.attendance === 'present';
   const hasMarks = attended && ROUNDS.some((r) => i[r]?.marks != null);
+  const allMarks = attended && ROUNDS.every((r) => i[r]?.marks != null);
+  const noRemarks = hasMarks && !i.overallRemarks;
+  const dayId = i?.day?._id || i?.day;
 
   return (
     <>
@@ -227,7 +234,7 @@ export default function StudentProfile() {
           <div>
             <h1 className="text-2xl font-semibold text-ink">{s.name}</h1>
             <div className="mt-1 flex items-center gap-2 text-sm text-slate-500">
-              {s.course}{s.department && ` · ${s.department}`} · <StatusBadge status={s.internshipStatus} />
+              <CourseLine s={s} /> · <StatusBadge status={s.internshipStatus} />
             </div>
           </div>
         </div>
@@ -243,6 +250,11 @@ export default function StudentProfile() {
                   'Student details, marks for each round, total score and remarks',
                   i.percentage != null ? `Overall score: ${i.percentage}%` : 'Some rounds are not marked yet, so there is no overall score',
                 ],
+                note: [
+                  !allMarks ? 'Not all three rounds are marked: the scorecard will show “Incomplete”.' : null,
+                  noRemarks ? 'No personal remarks yet: the Performance section will be empty.' : null,
+                  !s.course ? 'No course added: the scorecard will show no course.' : null,
+                ].filter(Boolean),
               })}>
                 Download scorecard (PDF)
               </button>
@@ -260,6 +272,26 @@ export default function StudentProfile() {
           </div>
         )}
       </div>
+
+      {!editing && (!s.course || noRemarks) && (
+        <div className="mb-5 grid gap-3 lg:grid-cols-2">
+          {!s.course && (
+            <WarningCard
+              title="Course not added"
+              text={`Without a course, AI remarks can't suggest matching Reveforge programs${hasMarks ? ' and the scorecard shows no course' : ''}.`}
+            >
+              {isAdmin && <button className="text-amber-900 hover:underline" onClick={() => setEditing(true)}>Add course →</button>}
+            </WarningCard>
+          )}
+          {noRemarks && (
+            <WarningCard
+              title="Scorecard has no remarks"
+              text="Marks are entered but there are no personal remarks, so the Performance section of the scorecard will be empty."
+              actions={dayId ? [{ label: 'Write remarks', to: `/days/${dayId}?tab=marks` }] : []}
+            />
+          )}
+        </div>
+      )}
 
       {editing ? (
         <EditForm student={s} colleges={filters?.colleges} onDone={() => setEditing(false)} />
