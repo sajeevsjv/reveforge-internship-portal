@@ -97,6 +97,7 @@ router.post('/days/:id/ai-remarks', aiLimiter, days.suggestRemarks); // admin or
 router.post('/days/:id/calls', admin, calls.logCall);
 router.get('/days/:id/calls/available', admin, calls.availableForDay);
 router.get('/students/:id/calls', admin, calls.studentCalls);
+router.delete('/students/:id/calls', admin, calls.deleteStudentCalls);
 router.patch('/calls/:id', admin, calls.updateCall);
 router.delete('/calls/:id', admin, calls.deleteCall);
 

@@ -76,26 +76,45 @@ function EditForm({ student, colleges, onDone }) {
 }
 
 /** Every availability call to the student, newest first (admin). */
-function CallHistory({ studentId }) {
+function CallHistory({ studentId, studentName }) {
   const qc = useQueryClient();
   const [removing, setRemoving] = useState(null);
+  const [clearing, setClearing] = useState(false);
+  const [clearOk, setClearOk] = useState(false);
   const { data: calls, isLoading } = useQuery({
     queryKey: ['student-calls', studentId],
     queryFn: () => api.get(`/students/${studentId}/calls`).then((r) => r.data.items),
   });
+  const refresh = () => ['student-calls', 'students', 'day-available'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
   const del = useMutation({
     mutationFn: (callId) => api.delete(`/calls/${callId}`),
     onSuccess: () => {
       setRemoving(null);
-      ['student-calls', 'students', 'day-available'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+      refresh();
     },
   });
+  const clearAll = useMutation({
+    mutationFn: () => api.delete(`/students/${studentId}/calls`),
+    onSuccess: () => {
+      setClearing(false);
+      setClearOk(false);
+      refresh();
+    },
+  });
+  const days = new Set((calls || []).map((c) => c.day?._id).filter(Boolean)).size;
+  const waiting = (calls || []).some((c, idx, all) => c.availability === 'available'
+    && all.findIndex((x) => String(x.day?._id) === String(c.day?._id)) === idx); // latest call for a day says Available
 
   return (
     <div className="card mt-6 p-6">
       <div className="mb-4 flex items-center justify-between gap-3">
         <h2 className="font-semibold text-ink">Calls {calls?.length ? <span className="font-normal text-slate-400">({calls.length})</span> : null}</h2>
-        <span className="text-xs text-slate-500">Log calls from Students → “Calling for” an internship day</span>
+        <div className="flex items-center gap-3">
+          <span className="hidden text-xs text-slate-500 sm:inline">Log calls from Students → “Calling for” an internship day</span>
+          {calls?.length > 0 && (
+            <button className="btn-danger-soft px-3 py-1.5 text-xs" onClick={() => { setClearOk(false); clearAll.reset(); setClearing(true); }}>Delete all calls</button>
+          )}
+        </div>
       </div>
       {isLoading ? (
         <p className="text-sm text-slate-400">Loading…</p>
@@ -134,6 +153,32 @@ function CallHistory({ studentId }) {
       >
         <p>The call on {removing && formatDateTime(removing.createdAt)} will be removed from the history. The student’s latest call for that date will be the one before it.</p>
         {del.isError && <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-red-700">{errorMessage(del.error)}</p>}
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={clearing}
+        danger
+        busy={clearAll.isPending}
+        title={`Delete all calls for ${studentName}?`}
+        confirmLabel={`Delete ${calls?.length || 0} call${calls?.length === 1 ? '' : 's'}`}
+        confirmDisabled={!clearOk}
+        onConfirm={() => clearAll.mutate()}
+        onCancel={() => setClearing(false)}
+      >
+        <p>
+          All <b>{calls?.length || 0}</b> call{calls?.length === 1 ? '' : 's'} logged for this student
+          {days > 1 ? ` across ${days} internship days` : ''} will be removed: call status, availability, remarks and follow-ups.
+        </p>
+        <ul className="mt-3 list-disc space-y-1 pl-5 text-xs text-slate-600">
+          <li>They will show as <b>Not called</b> again in the calling list.</li>
+          {waiting && <li className="text-red-700">They said they are <b>available</b> for a day and will no longer be waiting to be added there.</li>}
+          <li>Their internship record, attendance and marks are not affected.</li>
+        </ul>
+        <label className="mt-4 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-xs font-medium text-red-800">
+          <input type="checkbox" className="mt-0.5" checked={clearOk} onChange={(e) => setClearOk(e.target.checked)} />
+          I understand all call logs for this student will be permanently deleted.
+        </label>
+        <p className="mt-3 font-medium text-red-700">This can't be undone.</p>
+        {clearAll.isError && <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-red-700">{errorMessage(clearAll.error)}</p>}
       </ConfirmDialog>
     </div>
   );
@@ -290,7 +335,7 @@ export default function StudentProfile() {
           </div>
         </div>
       )}
-      {isAdmin && !editing && <CallHistory studentId={s._id} />}
+      {isAdmin && !editing && <CallHistory studentId={s._id} studentName={s.name} />}
       <ConfirmDialog
         open={confirmDelete}
         danger

@@ -11,8 +11,10 @@ import StatusBadge from '../components/StatusBadge';
 import ScorePill from '../components/ScorePill';
 import { formatDay, ordinalYear } from '../utils/format';
 import { ROUNDS, ROUND_SHORT } from '../utils/scoring';
+import { useAuth } from '../context/AuthContext';
+import { CALL_TABS, CallOutcome, FollowUp } from '../components/callLabels';
 
-const SCORE_KEYS = ['day', 'from', 'to', 'minPercentage', 'maxPercentage', 'minAptitude', 'minGd', 'minHr', 'assessed'];
+const SCORE_KEYS = ['day', 'from', 'to', 'minPercentage', 'maxPercentage', 'minAptitude', 'minGd', 'minHr', 'assessed', 'callStatus'];
 
 function Stat({ label, value, hint, tone = 'text-ink' }) {
   return (
@@ -25,6 +27,7 @@ function Stat({ label, value, hint, tone = 'text-ink' }) {
 }
 
 export default function Reports() {
+  const { isAdmin } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [params, setParams] = useSearchParams();
@@ -138,6 +141,17 @@ export default function Reports() {
                 <option value="">Any overall score</option>
                 {[90, 80, 70, 60, 50, 40].map((n) => <option key={n} value={n}>Score {n}% and above</option>)}
               </select>
+              {isAdmin && (
+                <select
+                  aria-label="Last call"
+                  className={`input py-1.5 sm:w-auto ${params.get('callStatus') ? 'border-violet-400 bg-violet-50 text-violet-800' : ''}`}
+                  value={params.get('callStatus') || ''}
+                  onChange={(e) => update({ callStatus: e.target.value })}
+                >
+                  <option value="">Any call status</option>
+                  {CALL_TABS.filter(([k]) => k).map(([k, label]) => <option key={k} value={k}>Last call: {label}</option>)}
+                </select>
+              )}
             </>
           }
           extraMore={
@@ -183,6 +197,7 @@ export default function Reports() {
                   {ROUNDS.map((r) => <th key={r} className="th hidden text-right md:table-cell">{ROUND_SHORT[r]}</th>)}
                   <th className="th text-right">Total</th>
                   <th className="th text-right">Score</th>
+                  {isAdmin && <th className="th">Last call</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -212,10 +227,18 @@ export default function Reports() {
                       <td className="td text-right">
                         {i?.percentage != null ? <ScorePill value={i.percentage} /> : <span className="text-slate-400">—</span>}
                       </td>
+                      {isAdmin && (
+                        <td className="td">
+                          <CallOutcome call={st.call} />
+                          {st.call?.day && <div className="mt-0.5 whitespace-nowrap text-[11px] text-slate-400">for {formatDay(st.call.day.date, { day: 'numeric', month: 'short' })}</div>}
+                          {st.call?.remarks && <div className="mt-0.5 max-w-[200px] truncate text-xs text-slate-500" title={st.call.remarks}>{st.call.remarks}</div>}
+                          {st.call?.followUpAt && !['available', 'not_available'].includes(st.call.availability) && st.call.status !== 'wrong_number' && <div className="mt-0.5"><FollowUp at={st.call.followUpAt} /></div>}
+                        </td>
+                      )}
                     </tr>
                   );
                 })}
-                {!data.items.length && <tr><td colSpan={8} className="td py-12 text-center text-slate-400">No students match these filters</td></tr>}
+                {!data.items.length && <tr><td colSpan={isAdmin ? 9 : 8} className="td py-12 text-center text-slate-400">No students match these filters</td></tr>}
               </tbody>
             </table>
           </div>

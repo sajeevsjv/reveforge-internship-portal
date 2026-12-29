@@ -109,6 +109,13 @@ export async function deleteCall(req, res) {
   res.json({ ok: true });
 }
 
+/** DELETE /students/:id/calls — remove every call logged for a student. */
+export async function deleteStudentCalls(req, res) {
+  if (!mongoose.isValidObjectId(req.params.id)) throw new ApiError(400, 'Invalid student');
+  const { deletedCount } = await CallLog.deleteMany({ student: req.params.id });
+  res.json({ ok: true, deleted: deletedCount });
+}
+
 /** GET /days/:id/calls/available — students who said they can come and aren't added yet. */
 export async function availableForDay(req, res) {
   const day = await loadDay(req.params.id);

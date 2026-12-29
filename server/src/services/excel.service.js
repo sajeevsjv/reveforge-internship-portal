@@ -1,6 +1,7 @@
 import ExcelJS from 'exceljs';
 import { env } from '../config/env.js';
 import { maxTotal } from '../utils/scoring.js';
+import { callText } from './call.service.js';
 
 const dayText = (d) => (d ? new Date(d).toISOString().slice(0, 10) : '');
 const marks = (s, r) => s.internship?.[r]?.marks ?? null;
@@ -93,15 +94,39 @@ function addTable(wb, name, title, columns, rows) {
   return ws;
 }
 
-export async function studentListXlsx(res, students, filtersText) {
+// Latest availability call (admin exports only).
+const callColumns = [
+  { header: 'Last call result', key: 'callResult', width: 16 },
+  { header: 'Called for', key: 'callDay', width: 13 },
+  { header: 'Last called on', key: 'callAt', width: 17 },
+  { header: 'Calls', key: 'callAttempts', width: 7 },
+  { header: 'Call remarks', key: 'callRemarks', width: 40 },
+  { header: 'Follow-up on', key: 'followUpAt', width: 17 },
+  { header: 'Follow-up remarks', key: 'followUpRemarks', width: 34 },
+];
+const stamp = (d) => (d ? new Date(d).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '');
+function callRow(s) {
+  const c = s.call;
+  return {
+    callResult: callText(c).result,
+    callDay: dayText(c?.day?.date),
+    callAt: stamp(c?.at),
+    callAttempts: c?.attempts ?? null,
+    callRemarks: c?.remarks || '',
+    followUpAt: stamp(c?.followUpAt),
+    followUpRemarks: c?.followUpRemarks || '',
+  };
+}
+
+export async function studentListXlsx(res, students, filtersText, { calls = false } = {}) {
   const wb = new ExcelJS.Workbook();
   wb.creator = env.org.name;
   addTable(
     wb,
     'Students',
     `${env.org.name} · Student assessment report · ${filtersText}`,
-    [...baseColumns, { header: 'Status', key: 'status', width: 11 }, ...scoreColumns],
-    students.map(row)
+    [...baseColumns, { header: 'Status', key: 'status', width: 11 }, ...scoreColumns, ...(calls ? callColumns : [])],
+    students.map((s) => (calls ? { ...row(s), ...callRow(s) } : row(s)))
   );
   await send(res, wb, 'student-assessment-report.xlsx');
 }

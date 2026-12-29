@@ -10,28 +10,34 @@ import { studentListXlsx, dayResultXlsx } from '../services/excel.service.js';
 const PDF_LIMIT = 2000;
 const XLSX_LIMIT = 20000;
 
+// Call status columns and filter are for admins only.
+const withCalls = (req) => ({ calls: req.user?.role === 'admin' });
+
 export async function search(req, res) {
   const page = Math.max(1, parseInt(req.query.page, 10) || 1);
   const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 25));
-  const [{ items, total }, summary] = await Promise.all([findReportStudents(req.query, { page, limit }), reportSummary(req.query)]);
+  const opts = withCalls(req);
+  const [{ items, total }, summary] = await Promise.all([findReportStudents(req.query, { page, limit, ...opts }), reportSummary(req.query, opts)]);
   res.json({ items, total, page, limit, pages: Math.ceil(total / limit) || 1, summary });
 }
 
 export async function searchPdf(req, res) {
+  const opts = withCalls(req);
   const [{ items, total }, summary, filtersText] = await Promise.all([
-    findReportStudents(req.query, { page: 1, limit: PDF_LIMIT }),
-    reportSummary(req.query),
-    describeFilters(req.query),
+    findReportStudents(req.query, { page: 1, limit: PDF_LIMIT, ...opts }),
+    reportSummary(req.query, opts),
+    describeFilters(req.query, opts),
   ]);
-  studentListPdf(res, items, { filtersText, summary, total, truncated: total > items.length });
+  studentListPdf(res, items, { filtersText, summary, total, truncated: total > items.length, ...opts });
 }
 
 export async function searchXlsx(req, res) {
+  const opts = withCalls(req);
   const [{ items }, filtersText] = await Promise.all([
-    findReportStudents(req.query, { page: 1, limit: XLSX_LIMIT }),
-    describeFilters(req.query),
+    findReportStudents(req.query, { page: 1, limit: XLSX_LIMIT, ...opts }),
+    describeFilters(req.query, opts),
   ]);
-  await studentListXlsx(res, items, filtersText);
+  await studentListXlsx(res, items, filtersText, opts);
 }
 
 export async function studentScorecard(req, res) {

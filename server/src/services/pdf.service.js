@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import PDFDocument from 'pdfkit';
 import { env } from '../config/env.js';
 import { ROUNDS, ROUND_LABELS, maxTotal } from '../utils/scoring.js';
+import { callText } from './call.service.js';
 
 // Reveforge brand, taken from the logo.
 const BRAND = '#7846fb'; // mark purple
@@ -503,7 +504,7 @@ export function dayResultPdf(res, day, students, summary) {
 
 // ------------------------------------------------------------------ search report
 
-export function studentListPdf(res, students, { filtersText, summary, total, truncated }) {
+export function studentListPdf(res, students, { filtersText, summary, total, truncated, calls = false }) {
   const doc = createDoc(res, `student-assessment-report.pdf`, { landscape: true });
   banner(doc, 'Student Assessment Report', filtersText);
   const m = doc.page.margins;
@@ -526,12 +527,18 @@ export function studentListPdf(res, students, { filtersText, summary, total, tru
     doc.moveDown(0.4);
   }
 
+  const callShort = (s) => {
+    if (!s.call) return 'Not called';
+    const when = s.call.day?.date ? ` · ${new Date(s.call.day.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })}` : '';
+    return `${callText(s.call).result}${when}`;
+  };
   table(doc, [
     { header: '#', width: 3, get: (_s, i) => i + 1 },
     { header: 'Name', width: 14, bold: true, get: (s) => s.name },
     { header: 'Phone', width: 8.5, get: (s) => s.phone },
-    { header: 'College', width: 15, wrap: true, get: (s) => s.college?.name },
-    { header: 'Course', width: 10, wrap: true, get: courseText },
+    { header: 'College', width: calls ? 12 : 15, wrap: true, get: (s) => s.college?.name },
+    { header: 'Course', width: calls ? 8 : 10, wrap: true, get: courseText },
+    ...(calls ? [{ header: 'Last call', width: 11, wrap: true, get: callShort }] : []),
     { header: 'Year', width: 4, align: 'center', get: (s) => s.year },
     { header: 'Internship', width: 10, get: (s) => (s.internship?.day ? dayLabel(s.internship.day.date) : cap(s.internshipStatus)) },
     { header: 'Apt', width: 5, align: 'right', get: (s) => (s.internship?.day ? `${marksOf(s, 'aptitude') ?? '-'}/${s.internship.day.maxMarks.aptitude}` : '') },

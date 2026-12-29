@@ -54,6 +54,54 @@ export function followUpDue(summary, until = endOfToday()) {
     && !['available', 'not_available', 'wrong_number'].includes(callGroup(summary)));
 }
 
+/**
+ * Each student's latest call for any day (Map id -> summary with `day`), for reports.
+ * With no ids: every student who has been called.
+ */
+export async function latestCallsAnyDay(studentIds) {
+  const match = studentIds ? { student: { $in: studentIds.map((id) => new ObjectId(String(id))) } } : {};
+  const rows = await CallLog.aggregate([
+    { $match: match },
+    { $sort: { createdAt: -1 } },
+    { $group: { _id: '$student', last: { $first: '$$ROOT' }, attempts: { $sum: 1 } } },
+    { $lookup: { from: 'internshipdays', localField: 'last.day', foreignField: '_id', as: 'day', pipeline: [{ $project: { title: 1, date: 1 } }] } },
+  ]);
+  return new Map(rows.map((r) => [String(r._id), {
+    status: r.last.status,
+    availability: r.last.availability || null,
+    remarks: r.last.remarks || '',
+    followUpAt: r.last.followUpAt || null,
+    followUpRemarks: r.last.followUpRemarks || '',
+    at: r.last.createdAt,
+    attempts: r.attempts,
+    day: r.day[0] || null,
+  }]));
+}
+
+/** Report filter on the latest call: a Mongo condition on _id, or null for an unknown group. */
+export async function callStatusCondition(group) {
+  if (!CALL_TABS.includes(group)) return null;
+  const latest = await latestCallsAnyDay();
+  const until = endOfToday();
+  if (group === 'not_called') return { _id: { $nin: [...latest.keys()].map((id) => new ObjectId(id)) } };
+  const ids = [...latest].filter(([, s]) => (group === 'followup' ? followUpDue(s, until) : callGroup(s) === group)).map(([id]) => new ObjectId(id));
+  return { _id: { $in: ids } };
+}
+
+/** "Available · 5 Jan" style text for exports. */
+const STATUS_TEXT = { answered: 'Answered', not_answered: 'Not answered', busy: 'Busy', switched_off: 'Switched off', call_back: 'Call back', wrong_number: 'Wrong number' };
+const AVAIL_TEXT = { available: 'Available', not_sure: 'Not sure', not_available: 'Not available' };
+export const CALL_GROUP_TEXT = {
+  not_called: 'Not called', followup: 'Follow-up due', available: 'Available', not_sure: 'Not sure',
+  not_available: 'Not available', not_reached: 'Not reached', wrong_number: 'Wrong number',
+};
+export function callText(c) {
+  if (!c) return { result: 'Not called', status: '', availability: '' };
+  const status = STATUS_TEXT[c.status] || c.status;
+  const availability = AVAIL_TEXT[c.availability] || '';
+  return { result: availability || (c.attempts > 1 ? `${status} x${c.attempts}` : status), status, availability };
+}
+
 export const CALL_TABS = ['not_called', 'followup', 'available', 'not_sure', 'not_available', 'not_reached', 'wrong_number'];
 
 /**

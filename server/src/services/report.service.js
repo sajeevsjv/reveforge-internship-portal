@@ -4,6 +4,7 @@ import { InternshipDay } from '../models/InternshipDay.js';
 import { College } from '../models/College.js';
 import { buildStudentFilter } from '../controllers/student.controller.js';
 import { ROUNDS } from '../utils/scoring.js';
+import { callStatusCondition, latestCallsAnyDay, CALL_GROUP_TEXT } from './call.service.js';
 
 const str = (v) => (v === undefined || v === null ? '' : String(v).trim());
 const num = (v) => {
@@ -19,7 +20,7 @@ const dateOnly = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(str(v)) ? new Date(`${str(v)
  *   day, from, to (internship date range), assessed=true,
  *   minPercentage, maxPercentage, minAptitude, minGd, minHr
  */
-export async function buildReportFilter(q) {
+export async function buildReportFilter(q, { calls = false } = {}) {
   const filter = buildStudentFilter({ ...q, day: undefined });
   const and = [];
 
@@ -48,6 +49,12 @@ export async function buildReportFilter(q) {
     if (min !== null) and.push({ [`internship.${r}.marks`]: { $gte: min } });
   }
 
+  // Latest call result (admins only: call logs are admin data).
+  if (calls && str(q.callStatus)) {
+    const cond = await callStatusCondition(str(q.callStatus));
+    if (cond) and.push(cond);
+  }
+
   if (and.length) filter.$and = [...(filter.$and || []), ...and];
   return filter;
 }
@@ -62,8 +69,8 @@ const SORTS = {
   '-date': { 'internship.assignedAt': -1, name: 1 },
 };
 
-export async function findReportStudents(q, { page = 1, limit = 25 } = {}) {
-  const filter = await buildReportFilter(q);
+export async function findReportStudents(q, { page = 1, limit = 25, calls = false } = {}) {
+  const filter = await buildReportFilter(q, { calls });
   const sort = SORTS[str(q.sort)] || SORTS['-percentage'];
   const [items, total] = await Promise.all([
     Student.find(filter)
@@ -75,12 +82,16 @@ export async function findReportStudents(q, { page = 1, limit = 25 } = {}) {
       .lean(),
     Student.countDocuments(filter),
   ]);
+  if (calls && items.length) {
+    const latest = await latestCallsAnyDay(items.map((s) => s._id));
+    for (const s of items) s.call = latest.get(String(s._id)) || null;
+  }
   return { items, total };
 }
 
 /** Summary over everything matching the filter (not just one page). */
-export async function reportSummary(q) {
-  const filter = await buildReportFilter(q);
+export async function reportSummary(q, { calls = false } = {}) {
+  const filter = await buildReportFilter(q, { calls });
   const [row] = await Student.aggregate([
     { $match: filter },
     {
@@ -104,7 +115,7 @@ export async function reportSummary(q) {
 }
 
 /** Human-readable description of the active filters, for PDF / Excel headers. */
-export async function describeFilters(q) {
+export async function describeFilters(q, { calls = false } = {}) {
   const parts = [];
   if (str(q.q)) parts.push(`Search "${str(q.q)}"`);
   if (mongoose.isValidObjectId(str(q.college))) {
@@ -129,5 +140,6 @@ export async function describeFilters(q) {
   if (num(q.minAptitude) !== null) parts.push(`Aptitude >= ${num(q.minAptitude)}`);
   if (num(q.minGd) !== null) parts.push(`GD >= ${num(q.minGd)}`);
   if (num(q.minHr) !== null) parts.push(`HR >= ${num(q.minHr)}`);
+  if (calls && CALL_GROUP_TEXT[str(q.callStatus)]) parts.push(`Last call: ${CALL_GROUP_TEXT[str(q.callStatus)]}`);
   return parts.length ? parts.join(' · ') : 'All students';
 }
