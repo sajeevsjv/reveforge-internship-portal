@@ -10,6 +10,7 @@ import * as stats from '../controllers/stats.controller.js';
 import * as days from '../controllers/day.controller.js';
 import * as users from '../controllers/user.controller.js';
 import * as reports from '../controllers/report.controller.js';
+import * as calls from '../controllers/call.controller.js';
 
 const router = Router();
 const admin = requireRole('admin');
@@ -91,6 +92,13 @@ router.post('/days/:id/assign', admin, uploadCsv, days.assignFromFile);
 router.put('/days/:id/marks', days.saveMarks); // admin or assigned evaluator
 router.put('/days/:id/common-remarks', days.saveCommonRemarks); // admin or assigned evaluator
 router.post('/days/:id/ai-remarks', aiLimiter, days.suggestRemarks); // admin or assigned evaluator
+
+// Availability calls before a day (admin)
+router.post('/days/:id/calls', admin, calls.logCall);
+router.get('/days/:id/calls/available', admin, calls.availableForDay);
+router.get('/students/:id/calls', admin, calls.studentCalls);
+router.patch('/calls/:id', admin, calls.updateCall);
+router.delete('/calls/:id', admin, calls.deleteCall);
 
 // Reports & downloads
 router.get('/reports/students', reports.search);

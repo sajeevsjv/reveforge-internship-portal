@@ -13,7 +13,8 @@ import AssignFromFile from '../components/AssignFromFile';
 import MarksSheet from '../components/MarksSheet';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { useAuth } from '../context/AuthContext';
-import { formatDayLong, ordinalYear, todayInput, toInputDate } from '../utils/format';
+import { formatDateTime, formatDayLong, ordinalYear, todayInput, toInputDate } from '../utils/format';
+import { PhoneLinks } from '../components/callLabels';
 import { ROUNDS } from '../utils/scoring';
 
 const ASSIGNABLE = ['eligible', 'absent'];
@@ -264,6 +265,106 @@ function ParticipantsTab({ day, isAdmin, onChanged, setNotice, onOpenMarks }) {
   );
 }
 
+// ------------------------------------------------------------------ calls tab
+
+/** Students who said on the phone they can come, ready to be added in one click. */
+function CallsTab({ day, seatsLeft, available, setNotice, onAdded }) {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [selected, setSelected] = useState(new Set());
+  const [busy, setBusy] = useState(false);
+  const items = available?.items || [];
+  const allSelected = items.length > 0 && items.every((s) => selected.has(s._id));
+  const toggle = (sid) => setSelected((cur) => {
+    const next = new Set(cur);
+    if (next.has(sid)) next.delete(sid); else next.add(sid);
+    return next;
+  });
+  const callLink = `/students?calling=${day._id}`;
+
+  const add = async (ids) => {
+    if (ids.length > seatsLeft) {
+      setNotice({ tone: 'error', text: `Only ${seatsLeft} seat(s) left, but ${ids.length} students are selected. Select fewer or increase the seats.` });
+      return;
+    }
+    setBusy(true);
+    try {
+      const { data } = await api.post(`/days/${day._id}/participants`, { studentIds: ids });
+      const skipped = data.skipped?.length ? ` ${data.skipped.length} could not be added: ${data.skipped.map((s) => [s.name, s.reason].filter(Boolean).join(' – ')).join('; ')}.` : '';
+      setNotice({ tone: data.skipped?.length ? 'warn' : 'success', text: `${data.added} available student(s) added to this day.${skipped}` });
+      setSelected(new Set());
+      onAdded();
+    } catch (err) {
+      setNotice({ tone: 'error', text: errorMessage(err) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="card overflow-hidden">
+      <div className="flex flex-col gap-3 border-b border-slate-100 p-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="text-sm text-slate-600">
+          <b className="text-ink">{available?.confirmed ?? '…'}</b> said they can come ·{' '}
+          <b className="text-ink">{available?.added ?? '…'}</b> already added ·{' '}
+          <b className="text-emerald-700">{items.length}</b> waiting to be added ·{' '}
+          <span className={seatsLeft ? '' : 'font-medium text-red-600'}>{seatsLeft} seat(s) left</span>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Link className="btn-secondary" to={callLink}>📞 Call students</Link>
+          {items.length > 0 && (
+            <button className="btn-primary" disabled={busy || !seatsLeft} onClick={() => add(selected.size ? [...selected] : items.map((s) => s._id))}>
+              {busy ? 'Adding…' : selected.size ? `Add selected (${selected.size})` : `Add all available (${items.length})`}
+            </button>
+          )}
+        </div>
+      </div>
+      {items.length ? (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[640px]">
+            <thead className="bg-slate-50">
+              <tr>
+                <th className="th w-10"><input type="checkbox" aria-label="Select all" checked={allSelected} onChange={() => setSelected(allSelected ? new Set() : new Set(items.map((s) => s._id)))} /></th>
+                <th className="th">Student</th>
+                <th className="th">College / Course</th>
+                <th className="th">Call remarks</th>
+                <th className="th">Confirmed</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {items.map((s) => (
+                <tr key={s._id} className="cursor-pointer hover:bg-violet-50/50" onClick={() => navigate(`/students/${s._id}`, { state: { from: { path: location.pathname + location.search, label: 'Back to internship day' } } })}>
+                  <td className="td" onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Select ${s.name}`} checked={selected.has(s._id)} onChange={() => toggle(s._id)} /></td>
+                  <td className="td">
+                    <div className="font-medium text-ink">{s.name}</div>
+                    <div className="text-xs"><PhoneLinks phone={s.phone} /></div>
+                  </td>
+                  <td className="td">
+                    <div className="max-w-[240px] truncate" title={s.college?.name}>{s.college?.name}</div>
+                    <div className="max-w-[240px] truncate text-xs text-slate-500">{s.course}{s.department && ` · ${s.department}`}</div>
+                  </td>
+                  <td className="td max-w-[280px] text-xs text-slate-600"><div className="line-clamp-2 whitespace-pre-line">{s.call?.remarks || '—'}</div></td>
+                  <td className="td whitespace-nowrap text-xs text-slate-500">{formatDateTime(s.call?.at)}{s.call?.by && <div>{s.call.by}</div>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <div className="p-10 text-center text-sm text-slate-500">
+          {available ? 'No one is waiting to be added.' : 'Loading…'}
+          {available && (
+            <div className="mt-3">
+              <Link className="font-medium text-violet-700 hover:underline" to={callLink}>Call students for this date →</Link>
+              <div className="mt-1 text-xs text-slate-400">Students you mark “Available” on the call appear here, ready to add.</div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ------------------------------------------------------------------ add students tab
 
 function AddStudentsTab({ day, seatsLeft, onAdded, setNotice }) {
@@ -445,9 +546,15 @@ export default function DayDetail() {
 
   const setNotice = (n) => setNoticeState(n);
   const { data: day, isLoading, error } = useQuery({ queryKey: ['day', id], queryFn: () => api.get(`/days/${id}`).then((r) => r.data) });
+  // Students who said on the call they can come (admin, open days only).
+  const { data: available } = useQuery({
+    queryKey: ['day-available', id],
+    queryFn: () => api.get(`/days/${id}/calls/available`).then((r) => r.data),
+    enabled: Boolean(isAdmin && day && day.status !== 'completed'),
+  });
 
   const refresh = () => {
-    ['day', 'participants', 'candidates', 'days', 'students', 'dashboard', 'student'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+    ['day', 'participants', 'candidates', 'days', 'students', 'dashboard', 'student', 'day-available'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
   };
 
   if (isLoading) return <Spinner page />;
@@ -564,6 +671,7 @@ export default function DayDetail() {
           })}>Contact list (CSV)</button>
           {isAdmin && !editing && (
             <>
+              {!locked && <Link className="btn-primary" to={`/students?calling=${id}`}>📞 Call students</Link>}
               {!locked && <button className="btn-secondary" onClick={() => setEditing(true)}>Edit</button>}
               {day.status === 'planned' && <button className="btn-secondary" onClick={() => changeStatus('ongoing')}>Start day</button>}
               {day.status !== 'completed' && (isPast || day.status === 'ongoing' || dateStr === todayInput()) && (
@@ -634,6 +742,7 @@ export default function DayDetail() {
           ['marks', `Enter marks (${c.scored} / ${c.total - c.absent})`],
           ...(isAdmin && !locked
             ? [
+                ['calls', `Calls${available?.items?.length ? ` · ${available.items.length} available` : ''}`],
                 ['add', `Add students${seatsLeft ? ` · ${seatsLeft} seats left` : ' · full'}`],
                 ['file', 'Assign from Excel / CSV'],
               ]
@@ -655,7 +764,9 @@ export default function DayDetail() {
           <MarksSheet day={day} setNotice={setNotice} onSaved={refresh} />
         </div>
       )}
-      {tab === 'marks' ? null : tab === 'add' && isAdmin && !locked ? (
+      {tab === 'marks' ? null : tab === 'calls' && isAdmin && !locked ? (
+        <CallsTab day={day} seatsLeft={seatsLeft} available={available} setNotice={setNotice} onAdded={refresh} />
+      ) : tab === 'add' && isAdmin && !locked ? (
         <AddStudentsTab day={day} seatsLeft={seatsLeft} setNotice={setNotice} onAdded={refresh} />
       ) : tab === 'file' && isAdmin && !locked ? (
         <AssignFromFile day={day} setNotice={setNotice} onAssigned={() => { refresh(); setTab('participants'); }} />

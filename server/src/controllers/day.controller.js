@@ -8,6 +8,7 @@ import { buildStudentFilter } from './student.controller.js';
 import { seatsTaken, addToDay } from '../services/participant.service.js';
 import { previewAssign, commitAssign } from '../services/assign.service.js';
 import { User } from '../models/User.js';
+import { CallLog } from '../models/CallLog.js';
 import { ROUNDS, computeScores } from '../utils/scoring.js';
 import { aiEnabled, generateRemarks, fitRemarks } from '../services/ai.service.js';
 
@@ -266,6 +267,7 @@ export async function deleteDay(req, res) {
   // Students who were absent here and later assigned elsewhere: drop it from their history.
   await Student.updateMany({ 'attemptHistory.day': day._id }, { $pull: { attemptHistory: { day: day._id } } });
   await day.deleteOne();
+  await CallLog.deleteMany({ day: day._id });
   res.json({ ok: true, released: participants.length });
 }
 

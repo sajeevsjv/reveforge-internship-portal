@@ -3,6 +3,9 @@ import { Student, STUDENT_STATUSES } from '../models/Student.js';
 import { College } from '../models/College.js';
 import { resolveColleges } from '../services/import.service.js';
 import { ApiError } from '../utils/ApiError.js';
+import { InternshipDay } from '../models/InternshipDay.js';
+import { CallLog } from '../models/CallLog.js';
+import { callingFilter } from '../services/call.service.js';
 import {
   clean, normalizePhone, normalizeEmail, normalizeYear, normalizePassingYear,
   formatName, formatPlace, formatDepartment, escapeRegex,
@@ -45,8 +48,17 @@ const SORTS = {
 export async function listStudents(req, res) {
   const page = Math.max(1, parseInt(req.query.page, 10) || 1);
   const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 25));
-  const filter = buildStudentFilter(req.query);
+  let filter = buildStudentFilter(req.query);
   const sort = SORTS[str(req.query.sort)] || SORTS.newest;
+
+  // Calling mode (admin): students who can still join the chosen day, with their latest call about it.
+  let calling = null;
+  if (req.user?.role === 'admin' && isId(str(req.query.calling))) {
+    const day = await InternshipDay.findById(str(req.query.calling)).lean();
+    if (!day) throw new ApiError(404, 'Internship day not found');
+    calling = { day, ...(await callingFilter(filter, day, str(req.query.call))) };
+    filter = calling.filter;
+  }
 
   const [items, total] = await Promise.all([
     Student.find(filter)
@@ -57,7 +69,10 @@ export async function listStudents(req, res) {
       .lean(),
     Student.countDocuments(filter),
   ]);
-  res.json({ items, total, page, limit, pages: Math.ceil(total / limit) || 1 });
+  if (calling) {
+    for (const s of items) s.call = calling.summaries.get(String(s._id)) || null;
+  }
+  res.json({ items, total, page, limit, pages: Math.ceil(total / limit) || 1, ...(calling && { callCounts: calling.counts }) });
 }
 
 /** Distinct values for filter dropdowns. */
@@ -189,5 +204,6 @@ export async function deleteStudent(req, res) {
     throw new ApiError(409, 'This student has an internship record. Confirm to delete it together with their attendance and marks.');
   }
   await student.deleteOne();
+  await CallLog.deleteMany({ student: student._id });
   res.json({ ok: true });
 }

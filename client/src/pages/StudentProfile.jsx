@@ -9,6 +9,7 @@ import Spinner from '../components/Spinner';
 import { useAuth } from '../context/AuthContext';
 import { ROUNDS, ROUND_LABELS } from '../utils/scoring';
 import { formatDateTime, formatDay, formatDayLong, ordinalYear } from '../utils/format';
+import { CallOutcome, FollowUp } from '../components/callLabels';
 
 const FIELDS = [
   { key: 'name', label: 'Name', required: true },
@@ -71,6 +72,70 @@ function EditForm({ student, colleges, onDone }) {
         <button type="button" className="btn-secondary" onClick={onDone}>Cancel</button>
       </div>
     </form>
+  );
+}
+
+/** Every availability call to the student, newest first (admin). */
+function CallHistory({ studentId }) {
+  const qc = useQueryClient();
+  const [removing, setRemoving] = useState(null);
+  const { data: calls, isLoading } = useQuery({
+    queryKey: ['student-calls', studentId],
+    queryFn: () => api.get(`/students/${studentId}/calls`).then((r) => r.data.items),
+  });
+  const del = useMutation({
+    mutationFn: (callId) => api.delete(`/calls/${callId}`),
+    onSuccess: () => {
+      setRemoving(null);
+      ['student-calls', 'students', 'day-available'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+    },
+  });
+
+  return (
+    <div className="card mt-6 p-6">
+      <div className="mb-4 flex items-center justify-between gap-3">
+        <h2 className="font-semibold text-ink">Calls {calls?.length ? <span className="font-normal text-slate-400">({calls.length})</span> : null}</h2>
+        <span className="text-xs text-slate-500">Log calls from Students → “Calling for” an internship day</span>
+      </div>
+      {isLoading ? (
+        <p className="text-sm text-slate-400">Loading…</p>
+      ) : !calls?.length ? (
+        <p className="text-sm text-slate-500">No calls yet.</p>
+      ) : (
+        <ol className="relative space-y-4 border-l border-slate-200 pl-5">
+          {calls.map((c) => (
+            <li key={c._id} className="relative">
+              <span className="absolute -left-[26px] top-1.5 h-2.5 w-2.5 rounded-full bg-violet-500 ring-4 ring-white" />
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <CallOutcome call={c} />
+                <span className="text-slate-500">for</span>
+                {c.day ? <Link className="font-medium text-violet-700 hover:underline" to={`/days/${c.day._id}`}>{formatDay(c.day.date)}</Link> : <span className="text-slate-400">deleted day</span>}
+                <span className="text-xs text-slate-400">· {formatDateTime(c.createdAt)}{c.calledBy?.name && ` · ${c.calledBy.name}`}</span>
+                <button className="ml-auto text-xs text-slate-400 hover:text-red-600" onClick={() => setRemoving(c)}>Delete</button>
+              </div>
+              {c.remarks && <p className="mt-1 whitespace-pre-line text-sm text-slate-700">{c.remarks}</p>}
+              {(c.followUpAt || c.followUpRemarks) && (
+                <p className="mt-1 text-xs text-slate-500">
+                  <b className="text-slate-600">Follow-up</b>{c.followUpAt && <> · <FollowUp at={c.followUpAt} /></>}{c.followUpRemarks && ` · ${c.followUpRemarks}`}
+                </p>
+              )}
+            </li>
+          ))}
+        </ol>
+      )}
+      <ConfirmDialog
+        open={Boolean(removing)}
+        danger
+        busy={del.isPending}
+        title="Delete this call?"
+        confirmLabel="Delete call"
+        onConfirm={() => del.mutate(removing._id)}
+        onCancel={() => setRemoving(null)}
+      >
+        <p>The call on {removing && formatDateTime(removing.createdAt)} will be removed from the history. The student’s latest call for that date will be the one before it.</p>
+        {del.isError && <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-red-700">{errorMessage(del.error)}</p>}
+      </ConfirmDialog>
+    </div>
   );
 }
 
@@ -225,6 +290,7 @@ export default function StudentProfile() {
           </div>
         </div>
       )}
+      {isAdmin && !editing && <CallHistory studentId={s._id} />}
       <ConfirmDialog
         open={confirmDelete}
         danger
