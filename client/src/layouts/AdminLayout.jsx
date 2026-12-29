@@ -18,53 +18,76 @@ const Icon = ({ d, className = 'h-5 w-5' }) => (
   </svg>
 );
 
-function Sidebar({ isAdmin, onClose, collapsed = false }) {
-  return (
-    <div className="flex h-full flex-col">
-      <div className={`flex h-16 shrink-0 items-center ${collapsed ? 'justify-center px-2' : 'justify-between px-5'}`}>
-        <NavLink to="/" className="block" aria-label="Reveforge home">
-          {collapsed
-            ? <img src="/brand/reveforge-mark.png" alt="Reveforge" className="h-9 w-9 object-contain" />
-            : <img src="/brand/reveforge-logo.png" alt="Reveforge" className="h-9 w-auto" />}
-        </NavLink>
-        {onClose && (
-          <button className="rounded-lg p-2 text-slate-500 hover:bg-slate-100" onClick={onClose} aria-label="Close menu">
-            <Icon d="M6 6l12 12M18 6L6 18" />
-          </button>
-        )}
-      </div>
+// Desktop rail: the contents keep their full width and the sidebar just clips them, so nothing
+// squeezes or re-wraps while it animates. Labels and the word mark fade; icons never move.
+const EASE = 'duration-300 ease-[cubic-bezier(0.4,0,0.2,1)]';
 
-      {/* Collapsed: icons only, the label shows as a tooltip on hover or keyboard focus. */}
-      <nav className={`flex-1 space-y-1 py-2 ${collapsed ? 'px-2' : 'overflow-y-auto px-3'}`}>
-        {NAV.filter((n) => !n.admin || isAdmin).map((n) => (
-          <NavLink
-            key={n.to}
-            to={n.to}
-            end={n.end}
-            aria-label={collapsed ? n.label : undefined}
-            className={({ isActive }) =>
-              `group relative flex items-center rounded-lg py-2.5 text-sm font-medium transition ${
-                collapsed ? 'justify-center px-0' : 'gap-3 px-3'
-              } ${isActive ? 'bg-violet-50 text-violet-700' : 'text-slate-600 hover:bg-slate-50 hover:text-ink'}`
-            }
-          >
-            {({ isActive }) => (
-              <>
-                {isActive && <span className="bg-brand-gradient absolute inset-y-1.5 left-0 w-1 rounded-r-full" />}
-                <Icon d={n.icon} className={`h-5 w-5 shrink-0 ${isActive ? 'text-violet-600' : 'text-slate-400 group-hover:text-slate-600'}`} />
-                {collapsed ? (
-                  <span className="pointer-events-none absolute left-full top-1/2 z-50 ml-3 -translate-y-1/2 -translate-x-1 whitespace-nowrap rounded-md bg-ink px-2.5 py-1.5 text-xs font-medium text-white opacity-0 shadow-lg transition group-hover:translate-x-0 group-hover:opacity-100 group-focus-visible:translate-x-0 group-focus-visible:opacity-100">
-                    {n.label}
-                  </span>
-                ) : (
-                  <span className="truncate">{n.label}</span>
-                )}
-              </>
+function Sidebar({ isAdmin, onClose, rail = false, collapsed = false }) {
+  const [tip, setTip] = useState(null); // tooltip for the collapsed rail: { label, top }
+  const rootRef = useRef(null);
+  const showTip = (e, label) => {
+    if (!collapsed) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    setTip({ label, top: r.top - rootRef.current.getBoundingClientRect().top + r.height / 2 });
+  };
+  useEffect(() => { if (!collapsed) setTip(null); }, [collapsed]);
+  const fade = `transition-opacity ${EASE} ${collapsed ? 'opacity-0' : 'opacity-100 delay-75'}`;
+
+  return (
+    <div ref={rootRef} className="relative h-full">
+      <div className={rail ? 'h-full overflow-hidden' : 'h-full'}>
+      <div className={`flex h-full flex-col ${rail ? 'w-64' : ''}`}>
+        <div className="relative flex h-16 shrink-0 items-center justify-between px-5">
+          <NavLink to="/" className="relative block" aria-label="Reveforge home" onMouseEnter={(e) => showTip(e, 'Dashboard')} onMouseLeave={() => setTip(null)}>
+            <img src="/brand/reveforge-logo.png" alt="Reveforge" className={`h-9 w-auto max-w-none ${rail ? fade : ''}`} />
+            {rail && (
+              <img src="/brand/reveforge-mark.png" alt="" aria-hidden="true"
+                className={`absolute left-[-2px] top-0 h-9 w-9 object-contain transition-opacity ${EASE} ${collapsed ? 'opacity-100 delay-75' : 'opacity-0'}`} />
             )}
           </NavLink>
-        ))}
-      </nav>
+          {onClose && (
+            <button className="rounded-lg p-2 text-slate-500 hover:bg-slate-100" onClick={onClose} aria-label="Close menu">
+              <Icon d="M6 6l12 12M18 6L6 18" />
+            </button>
+          )}
+        </div>
 
+        <nav className={`flex-1 space-y-1 px-3 py-2 ${collapsed ? 'overflow-hidden' : 'overflow-y-auto'}`}>
+          {NAV.filter((n) => !n.admin || isAdmin).map((n) => (
+            <NavLink
+              key={n.to}
+              to={n.to}
+              end={n.end}
+              aria-label={collapsed ? n.label : undefined}
+              onMouseEnter={(e) => showTip(e, n.label)}
+              onMouseLeave={() => setTip(null)}
+              onFocus={(e) => showTip(e, n.label)}
+              onBlur={() => setTip(null)}
+              className={({ isActive }) =>
+                `group relative flex items-center gap-3 overflow-hidden rounded-lg py-2.5 pl-[14px] pr-3 text-sm font-medium transition-[max-width,background-color,color] ${EASE} ${
+                  collapsed ? 'max-w-12' : 'max-w-full'
+                } ${isActive ? 'bg-violet-50 text-violet-700' : 'text-slate-600 hover:bg-slate-50 hover:text-ink'}`
+              }
+            >
+              {({ isActive }) => (
+                <>
+                  {isActive && <span className="bg-brand-gradient absolute inset-y-1.5 left-0 w-1 rounded-r-full" />}
+                  <Icon d={n.icon} className={`h-5 w-5 shrink-0 ${isActive ? 'text-violet-600' : 'text-slate-400 group-hover:text-slate-600'}`} />
+                  <span className={`whitespace-nowrap ${rail ? fade : ''}`}>{n.label}</span>
+                </>
+              )}
+            </NavLink>
+          ))}
+        </nav>
+      </div>
+      </div>
+
+      {/* Outside the clipped area so it can show beside the rail. */}
+      {collapsed && tip && (
+        <span className="pointer-events-none absolute left-full z-50 ml-3 -translate-y-1/2 whitespace-nowrap rounded-md bg-ink px-2.5 py-1.5 text-xs font-medium text-white shadow-lg" style={{ top: tip.top }} role="tooltip">
+          {tip.label}
+        </span>
+      )}
     </div>
   );
 }
@@ -173,8 +196,8 @@ export default function AdminLayout() {
   return (
     <div className="min-h-screen bg-slate-50">
       {/* Desktop sidebar */}
-      <aside className={`fixed inset-y-0 left-0 z-40 hidden border-r border-slate-200 bg-white transition-[width] duration-300 ease-out md:block ${collapsed ? 'w-[72px]' : 'w-64'}`}>
-        <Sidebar isAdmin={isAdmin} collapsed={collapsed} />
+      <aside className={`fixed inset-y-0 left-0 z-40 hidden border-r border-slate-200 bg-white transition-[width] ${EASE} will-change-[width] md:block ${collapsed ? 'w-[72px]' : 'w-64'}`}>
+        <Sidebar isAdmin={isAdmin} rail collapsed={collapsed} />
         {/* Round arrow on the sidebar's edge, level with the logo: points left to collapse, right to expand. */}
         <button
           onClick={toggleSidebar}
@@ -188,7 +211,7 @@ export default function AdminLayout() {
       </aside>
 
       {/* Top bar: menu + logo on small screens, user menu on every screen */}
-      <header className={`sticky top-0 z-30 flex h-16 items-center justify-between gap-3 border-b border-slate-200 bg-white/90 px-4 backdrop-blur transition-[margin] duration-300 ease-out sm:px-6 md:justify-end lg:px-8 ${offset}`}>
+      <header className={`sticky top-0 z-30 flex h-16 items-center justify-between gap-3 border-b border-slate-200 bg-white/90 px-4 backdrop-blur sm:px-6 md:justify-end lg:px-8 ${offset}`}>
         <div className="flex items-center gap-2 md:hidden">
           <button className="-ml-2 rounded-lg p-2 text-slate-600 hover:bg-slate-100" onClick={() => setMenuOpen(true)} aria-label="Open menu">
             <Icon d="M4 6h16M4 12h16M4 18h16" />
@@ -207,7 +230,7 @@ export default function AdminLayout() {
       </div>
 
       {/* min-w-0 keeps wide tables scrolling inside their card instead of stretching the whole page */}
-      <main className={`min-w-0 px-4 py-5 transition-[margin] duration-300 ease-out sm:px-6 lg:px-8 lg:py-8 ${offset}`}>
+      <main className={`min-w-0 px-4 py-5 sm:px-6 lg:px-8 lg:py-8 ${offset}`}>
         <div className="mx-auto max-w-[1400px]">
           <Outlet />
         </div>
