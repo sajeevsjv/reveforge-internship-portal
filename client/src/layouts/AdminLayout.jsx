@@ -18,7 +18,7 @@ const Icon = ({ d, className = 'h-5 w-5' }) => (
   </svg>
 );
 
-function Sidebar({ isAdmin, onClose, collapsed = false, onToggle }) {
+function Sidebar({ isAdmin, onClose, collapsed = false }) {
   return (
     <div className="flex h-full flex-col">
       <div className={`flex h-16 shrink-0 items-center ${collapsed ? 'justify-center px-2' : 'justify-between px-5'}`}>
@@ -65,20 +65,6 @@ function Sidebar({ isAdmin, onClose, collapsed = false, onToggle }) {
         ))}
       </nav>
 
-      {onToggle && (
-        <div className={`shrink-0 border-t border-slate-100 p-3 ${collapsed ? 'flex justify-center' : ''}`}>
-          <button
-            onClick={onToggle}
-            className={`group relative flex items-center rounded-lg py-2 text-sm font-medium text-slate-500 transition hover:bg-slate-100 hover:text-ink ${collapsed ? 'justify-center px-2.5' : 'w-full gap-3 px-3'}`}
-            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            aria-expanded={!collapsed}
-            title={collapsed ? 'Expand sidebar (Ctrl+B)' : 'Collapse sidebar (Ctrl+B)'}
-          >
-            <Icon d="M11 17l-5-5 5-5M18 17l-5-5 5-5" className={`h-5 w-5 shrink-0 transition-transform duration-300 ${collapsed ? 'rotate-180' : ''}`} />
-            {!collapsed && <span>Collapse</span>}
-          </button>
-        </div>
-      )}
     </div>
   );
 }
@@ -187,8 +173,18 @@ export default function AdminLayout() {
   return (
     <div className="min-h-screen bg-slate-50">
       {/* Desktop sidebar */}
-      <aside className={`fixed inset-y-0 left-0 z-30 hidden border-r border-slate-200 bg-white transition-[width] duration-300 ease-out md:block ${collapsed ? 'w-[72px]' : 'w-64'}`}>
-        <Sidebar isAdmin={isAdmin} collapsed={collapsed} onToggle={toggleSidebar} />
+      <aside className={`fixed inset-y-0 left-0 z-40 hidden border-r border-slate-200 bg-white transition-[width] duration-300 ease-out md:block ${collapsed ? 'w-[72px]' : 'w-64'}`}>
+        <Sidebar isAdmin={isAdmin} collapsed={collapsed} />
+        {/* Round arrow on the sidebar's edge, level with the logo: points left to collapse, right to expand. */}
+        <button
+          onClick={toggleSidebar}
+          className="absolute -right-3.5 top-[18px] z-40 flex h-7 w-7 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 shadow-sm transition hover:border-violet-300 hover:text-violet-700 hover:shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400"
+          aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          aria-expanded={!collapsed}
+          title={collapsed ? 'Expand sidebar (Ctrl+B)' : 'Collapse sidebar (Ctrl+B)'}
+        >
+          <Icon d="M15 18l-6-6 6-6" className={`h-4 w-4 transition-transform duration-300 ${collapsed ? 'rotate-180' : ''}`} />
+        </button>
       </aside>
 
       {/* Top bar: menu + logo on small screens, user menu on every screen */}
