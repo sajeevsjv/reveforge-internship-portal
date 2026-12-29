@@ -22,7 +22,19 @@ const Icon = ({ d, className = 'h-5 w-5' }) => (
 // squeezes or re-wraps while it animates. Labels and the word mark fade; icons never move.
 const EASE = 'duration-300 ease-[cubic-bezier(0.4,0,0.2,1)]';
 
-function Sidebar({ isAdmin, onClose, rail = false, collapsed = false }) {
+// Two chevrons: on hover they slide apart in the direction the click will move the sidebar.
+function ToggleArrow({ collapsed }) {
+  return (
+    <svg className={`h-[18px] w-[18px] transition-transform ${EASE} ${collapsed ? 'rotate-180' : ''}`} fill="none" stroke="currentColor"
+      strokeWidth="2" viewBox="0 0 24 24" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M13 17l-5-5 5-5" className="transition-transform duration-300 ease-out group-hover/arrow:-translate-x-[3px]" />
+      <path d="M19 17l-5-5 5-5" className="opacity-50 transition-all duration-300 ease-out group-hover/arrow:-translate-x-[1px] group-hover/arrow:opacity-100" />
+    </svg>
+  );
+}
+
+// open: the mobile drawer is showing (menu items glide in one after another).
+function Sidebar({ isAdmin, onClose, onToggle, open = true, rail = false, collapsed = false }) {
   const [tip, setTip] = useState(null); // tooltip for the collapsed rail: { label, top }
   const rootRef = useRef(null);
   const showTip = (e, label) => {
@@ -37,24 +49,40 @@ function Sidebar({ isAdmin, onClose, rail = false, collapsed = false }) {
     <div ref={rootRef} className="relative h-full">
       <div className={rail ? 'h-full overflow-hidden' : 'h-full'}>
       <div className={`flex h-full flex-col ${rail ? 'w-64' : ''}`}>
-        <div className="relative flex h-16 shrink-0 items-center justify-between px-5">
-          <NavLink to="/" className="relative block" aria-label="Reveforge home" onMouseEnter={(e) => showTip(e, 'Dashboard')} onMouseLeave={() => setTip(null)}>
+        <div className="group/head relative flex h-16 shrink-0 items-center justify-between px-5">
+          <NavLink to="/" className="relative block" aria-label="Reveforge home" tabIndex={collapsed ? -1 : undefined}>
             <img src="/brand/reveforge-logo.png" alt="Reveforge" className={`h-9 w-auto max-w-none ${rail ? fade : ''}`} />
             {rail && (
               <img src="/brand/reveforge-mark.png" alt="" aria-hidden="true"
-                className={`absolute left-[-2px] top-0 h-9 w-9 object-contain transition-opacity ${EASE} ${collapsed ? 'opacity-100 delay-75' : 'opacity-0'}`} />
+                className={`absolute left-[-2px] top-0 h-9 w-9 object-contain transition-opacity ${EASE} ${collapsed ? 'opacity-100 delay-75 group-hover/head:opacity-0' : 'opacity-0'}`} />
             )}
           </NavLink>
+          {/* One arrow that travels with the edge: beside the logo when open, over the mark when collapsed
+              (the mark turns into the arrow on hover). */}
+          {onToggle && (
+            <button
+              onClick={onToggle}
+              className={`group/arrow absolute left-[18px] top-[14px] flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 transition-[transform,opacity,color,background-color] ${EASE} hover:bg-violet-50 hover:text-violet-700 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-300 ${
+                collapsed ? 'translate-x-0 opacity-0 group-hover/head:opacity-100' : 'translate-x-[188px] opacity-100'
+              }`}
+              aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              aria-expanded={!collapsed}
+              title={collapsed ? 'Expand sidebar (Ctrl+B)' : 'Collapse sidebar (Ctrl+B)'}
+            >
+              <ToggleArrow collapsed={collapsed} />
+            </button>
+          )}
           {onClose && (
-            <button className="rounded-lg p-2 text-slate-500 hover:bg-slate-100" onClick={onClose} aria-label="Close menu">
+            <button className="rounded-lg p-2 text-slate-500 transition hover:rotate-90 hover:bg-slate-100 hover:text-ink" onClick={onClose} aria-label="Close menu">
               <Icon d="M6 6l12 12M18 6L6 18" />
             </button>
           )}
         </div>
 
         <nav className={`flex-1 space-y-1 px-3 py-2 ${collapsed ? 'overflow-hidden' : 'overflow-y-auto'}`}>
-          {NAV.filter((n) => !n.admin || isAdmin).map((n) => (
+          {NAV.filter((n) => !n.admin || isAdmin).map((n, idx) => (
             <NavLink
+              style={rail ? undefined : { transitionDelay: open ? `${60 + idx * 25}ms` : '0ms' }}
               key={n.to}
               to={n.to}
               end={n.end}
@@ -64,8 +92,10 @@ function Sidebar({ isAdmin, onClose, rail = false, collapsed = false }) {
               onFocus={(e) => showTip(e, n.label)}
               onBlur={() => setTip(null)}
               className={({ isActive }) =>
-                `group relative flex items-center gap-3 overflow-hidden rounded-lg py-2.5 pl-[14px] pr-3 text-sm font-medium transition-[max-width,background-color,color] ${EASE} ${
-                  collapsed ? 'max-w-12' : 'max-w-full'
+                `group relative flex items-center gap-3 overflow-hidden rounded-lg py-2.5 pl-[14px] pr-3 text-sm font-medium ${
+                  rail
+                    ? `transition-[max-width,background-color,color] ${EASE} ${collapsed ? 'max-w-12' : 'max-w-full'}`
+                    : `transition-[transform,opacity,background-color,color] duration-300 ease-out ${open ? 'translate-x-0 opacity-100' : '-translate-x-3 opacity-0'}`
                 } ${isActive ? 'bg-violet-50 text-violet-700' : 'text-slate-600 hover:bg-slate-50 hover:text-ink'}`
               }
             >
@@ -190,24 +220,17 @@ export default function AdminLayout() {
 
   useEffect(() => {
     document.body.style.overflow = menuOpen ? 'hidden' : '';
-    return () => { document.body.style.overflow = ''; };
+    if (!menuOpen) return () => { document.body.style.overflow = ''; };
+    const onKey = (e) => { if (e.key === 'Escape') setMenuOpen(false); };
+    document.addEventListener('keydown', onKey);
+    return () => { document.body.style.overflow = ''; document.removeEventListener('keydown', onKey); };
   }, [menuOpen]);
 
   return (
     <div className="min-h-screen bg-slate-50">
       {/* Desktop sidebar */}
       <aside className={`fixed inset-y-0 left-0 z-40 hidden border-r border-slate-200 bg-white transition-[width] ${EASE} will-change-[width] md:block ${collapsed ? 'w-[72px]' : 'w-64'}`}>
-        <Sidebar isAdmin={isAdmin} rail collapsed={collapsed} />
-        {/* Round arrow on the sidebar's edge, level with the logo: points left to collapse, right to expand. */}
-        <button
-          onClick={toggleSidebar}
-          className="absolute -right-3.5 top-[18px] z-40 flex h-7 w-7 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 shadow-sm transition hover:border-violet-300 hover:text-violet-700 hover:shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400"
-          aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-          aria-expanded={!collapsed}
-          title={collapsed ? 'Expand sidebar (Ctrl+B)' : 'Collapse sidebar (Ctrl+B)'}
-        >
-          <Icon d="M15 18l-6-6 6-6" className={`h-4 w-4 transition-transform duration-300 ${collapsed ? 'rotate-180' : ''}`} />
-        </button>
+        <Sidebar isAdmin={isAdmin} rail collapsed={collapsed} onToggle={toggleSidebar} />
       </aside>
 
       {/* Top bar: menu + logo on small screens, user menu on every screen */}
@@ -223,9 +246,13 @@ export default function AdminLayout() {
         <UserMenu user={user} logout={logout} />
       </header>
       <div className={`fixed inset-0 z-40 md:hidden ${menuOpen ? '' : 'pointer-events-none'}`} aria-hidden={!menuOpen}>
-        <div className={`absolute inset-0 bg-ink/40 transition-opacity ${menuOpen ? 'opacity-100' : 'opacity-0'}`} onClick={() => setMenuOpen(false)} />
-        <aside className={`absolute inset-y-0 left-0 w-72 max-w-[85vw] bg-white shadow-xl transition-transform duration-200 ${menuOpen ? 'translate-x-0' : '-translate-x-full'}`}>
-          <Sidebar isAdmin={isAdmin} onClose={() => setMenuOpen(false)} />
+        <div className={`absolute inset-0 bg-ink/40 backdrop-blur-[2px] transition-opacity duration-300 ease-out ${menuOpen ? 'opacity-100' : 'opacity-0'}`} onClick={() => setMenuOpen(false)} />
+        <aside
+          className={`absolute inset-y-0 left-0 w-72 max-w-[85vw] rounded-r-2xl bg-white shadow-2xl will-change-transform transition-transform ${
+            menuOpen ? 'translate-x-0 duration-[350ms] ease-[cubic-bezier(0.22,1,0.36,1)]' : '-translate-x-full duration-[250ms] ease-[cubic-bezier(0.4,0,1,1)]'
+          }`}
+        >
+          <Sidebar isAdmin={isAdmin} open={menuOpen} onClose={() => setMenuOpen(false)} />
         </aside>
       </div>
 
