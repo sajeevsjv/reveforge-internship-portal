@@ -18,12 +18,14 @@ const Icon = ({ d, className = 'h-5 w-5' }) => (
   </svg>
 );
 
-function Sidebar({ isAdmin, onClose }) {
+function Sidebar({ isAdmin, onClose, collapsed = false, onToggle }) {
   return (
     <div className="flex h-full flex-col">
-      <div className="flex h-16 items-center justify-between px-5">
-        <NavLink to="/" className="block">
-          <img src="/brand/reveforge-logo.png" alt="Reveforge" className="h-9 w-auto" />
+      <div className={`flex h-16 shrink-0 items-center ${collapsed ? 'justify-center px-2' : 'justify-between px-5'}`}>
+        <NavLink to="/" className="block" aria-label="Reveforge home">
+          {collapsed
+            ? <img src="/brand/reveforge-mark.png" alt="Reveforge" className="h-9 w-9 object-contain" />
+            : <img src="/brand/reveforge-logo.png" alt="Reveforge" className="h-9 w-auto" />}
         </NavLink>
         {onClose && (
           <button className="rounded-lg p-2 text-slate-500 hover:bg-slate-100" onClick={onClose} aria-label="Close menu">
@@ -32,32 +34,64 @@ function Sidebar({ isAdmin, onClose }) {
         )}
       </div>
 
-      <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-2">
+      {/* Collapsed: icons only, the label shows as a tooltip on hover or keyboard focus. */}
+      <nav className={`flex-1 space-y-1 py-2 ${collapsed ? 'px-2' : 'overflow-y-auto px-3'}`}>
         {NAV.filter((n) => !n.admin || isAdmin).map((n) => (
           <NavLink
             key={n.to}
             to={n.to}
             end={n.end}
+            aria-label={collapsed ? n.label : undefined}
             className={({ isActive }) =>
-              `group relative flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition ${
-                isActive ? 'bg-violet-50 text-violet-700' : 'text-slate-600 hover:bg-slate-50 hover:text-ink'
-              }`
+              `group relative flex items-center rounded-lg py-2.5 text-sm font-medium transition ${
+                collapsed ? 'justify-center px-0' : 'gap-3 px-3'
+              } ${isActive ? 'bg-violet-50 text-violet-700' : 'text-slate-600 hover:bg-slate-50 hover:text-ink'}`
             }
           >
             {({ isActive }) => (
               <>
                 {isActive && <span className="bg-brand-gradient absolute inset-y-1.5 left-0 w-1 rounded-r-full" />}
-                <Icon d={n.icon} className={`h-5 w-5 ${isActive ? 'text-violet-600' : 'text-slate-400 group-hover:text-slate-600'}`} />
-                {n.label}
+                <Icon d={n.icon} className={`h-5 w-5 shrink-0 ${isActive ? 'text-violet-600' : 'text-slate-400 group-hover:text-slate-600'}`} />
+                {collapsed ? (
+                  <span className="pointer-events-none absolute left-full top-1/2 z-50 ml-3 -translate-y-1/2 -translate-x-1 whitespace-nowrap rounded-md bg-ink px-2.5 py-1.5 text-xs font-medium text-white opacity-0 shadow-lg transition group-hover:translate-x-0 group-hover:opacity-100 group-focus-visible:translate-x-0 group-focus-visible:opacity-100">
+                    {n.label}
+                  </span>
+                ) : (
+                  <span className="truncate">{n.label}</span>
+                )}
               </>
             )}
           </NavLink>
         ))}
       </nav>
 
+      {onToggle && (
+        <div className={`shrink-0 border-t border-slate-100 p-3 ${collapsed ? 'flex justify-center' : ''}`}>
+          <button
+            onClick={onToggle}
+            className={`group relative flex items-center rounded-lg py-2 text-sm font-medium text-slate-500 transition hover:bg-slate-100 hover:text-ink ${collapsed ? 'justify-center px-2.5' : 'w-full gap-3 px-3'}`}
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            aria-expanded={!collapsed}
+            title={collapsed ? 'Expand sidebar (Ctrl+B)' : 'Collapse sidebar (Ctrl+B)'}
+          >
+            <Icon d="M11 17l-5-5 5-5M18 17l-5-5 5-5" className={`h-5 w-5 shrink-0 transition-transform duration-300 ${collapsed ? 'rotate-180' : ''}`} />
+            {!collapsed && <span>Collapse</span>}
+          </button>
+        </div>
+      )}
     </div>
   );
 }
+
+const SIDEBAR_KEY = 'ip_sidebar';
+// No saved choice yet: start collapsed on tablets and small laptops (narrower than 1280px).
+const initialCollapsed = () => {
+  try {
+    const saved = localStorage.getItem(SIDEBAR_KEY);
+    if (saved) return saved === 'collapsed';
+  } catch { /* storage blocked: fall back to screen width */ }
+  return typeof window !== 'undefined' && window.innerWidth < 1280;
+};
 
 /** Avatar button in the top bar with the signed-in user, My account and Sign out. */
 function UserMenu({ user, logout }) {
@@ -118,7 +152,26 @@ function UserMenu({ user, logout }) {
 export default function AdminLayout() {
   const { user, isAdmin, logout } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(initialCollapsed);
   const location = useLocation();
+
+  const toggleSidebar = () => setCollapsed((c) => {
+    try { localStorage.setItem(SIDEBAR_KEY, c ? 'expanded' : 'collapsed'); } catch { /* not saved */ }
+    return !c;
+  });
+  // Ctrl+B (Cmd+B on Mac) collapses / expands the sidebar, except while typing.
+  useEffect(() => {
+    const onKey = (e) => {
+      if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'b') return;
+      if (e.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+      e.preventDefault();
+      toggleSidebar();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const offset = collapsed ? 'md:ml-[72px]' : 'md:ml-64';
 
   // Close the mobile menu after navigating, and start the new page at the top.
   useEffect(() => {
@@ -134,13 +187,13 @@ export default function AdminLayout() {
   return (
     <div className="min-h-screen bg-slate-50">
       {/* Desktop sidebar */}
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 border-r border-slate-200 bg-white lg:block">
-        <Sidebar isAdmin={isAdmin} />
+      <aside className={`fixed inset-y-0 left-0 z-30 hidden border-r border-slate-200 bg-white transition-[width] duration-300 ease-out md:block ${collapsed ? 'w-[72px]' : 'w-64'}`}>
+        <Sidebar isAdmin={isAdmin} collapsed={collapsed} onToggle={toggleSidebar} />
       </aside>
 
       {/* Top bar: menu + logo on small screens, user menu on every screen */}
-      <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-3 border-b border-slate-200 bg-white/90 px-4 backdrop-blur sm:px-6 lg:ml-64 lg:justify-end lg:px-8">
-        <div className="flex items-center gap-2 lg:hidden">
+      <header className={`sticky top-0 z-30 flex h-16 items-center justify-between gap-3 border-b border-slate-200 bg-white/90 px-4 backdrop-blur transition-[margin] duration-300 ease-out sm:px-6 md:justify-end lg:px-8 ${offset}`}>
+        <div className="flex items-center gap-2 md:hidden">
           <button className="-ml-2 rounded-lg p-2 text-slate-600 hover:bg-slate-100" onClick={() => setMenuOpen(true)} aria-label="Open menu">
             <Icon d="M4 6h16M4 12h16M4 18h16" />
           </button>
@@ -150,7 +203,7 @@ export default function AdminLayout() {
         </div>
         <UserMenu user={user} logout={logout} />
       </header>
-      <div className={`fixed inset-0 z-40 lg:hidden ${menuOpen ? '' : 'pointer-events-none'}`} aria-hidden={!menuOpen}>
+      <div className={`fixed inset-0 z-40 md:hidden ${menuOpen ? '' : 'pointer-events-none'}`} aria-hidden={!menuOpen}>
         <div className={`absolute inset-0 bg-ink/40 transition-opacity ${menuOpen ? 'opacity-100' : 'opacity-0'}`} onClick={() => setMenuOpen(false)} />
         <aside className={`absolute inset-y-0 left-0 w-72 max-w-[85vw] bg-white shadow-xl transition-transform duration-200 ${menuOpen ? 'translate-x-0' : '-translate-x-full'}`}>
           <Sidebar isAdmin={isAdmin} onClose={() => setMenuOpen(false)} />
@@ -158,7 +211,7 @@ export default function AdminLayout() {
       </div>
 
       {/* min-w-0 keeps wide tables scrolling inside their card instead of stretching the whole page */}
-      <main className="min-w-0 px-4 py-5 sm:px-6 lg:ml-64 lg:px-8 lg:py-8">
+      <main className={`min-w-0 px-4 py-5 transition-[margin] duration-300 ease-out sm:px-6 lg:px-8 lg:py-8 ${offset}`}>
         <div className="mx-auto max-w-[1400px]">
           <Outlet />
         </div>
