@@ -5,7 +5,8 @@ import { ApiError } from '../utils/ApiError.js';
 import { findReportStudents, reportSummary, describeFilters } from '../services/report.service.js';
 import { scorecardPdf, dayResultPdf, studentListPdf, fileSlug, pdfToBuffer } from '../services/pdf.service.js';
 import { zipBuffers } from '../utils/zip.js';
-import { studentListXlsx, dayResultXlsx } from '../services/excel.service.js';
+import { studentListXlsx, studentListCsv, dayResultXlsx } from '../services/excel.service.js';
+import { TABLE_FIELDS, PDF_FIELDS, fieldChoices, pickFields } from '../services/reportFields.js';
 
 const PDF_LIMIT = 2000;
 const XLSX_LIMIT = 20000;
@@ -21,23 +22,37 @@ export async function search(req, res) {
   res.json({ items, total, page, limit, pages: Math.ceil(total / limit) || 1, summary });
 }
 
+/** GET /reports/fields: what the report downloads can include, for the download dialog. */
+export function reportFields(req, res) {
+  res.json(fieldChoices(req.user?.role === 'admin'));
+}
+
 export async function searchPdf(req, res) {
   const opts = withCalls(req);
+  const fields = pickFields(PDF_FIELDS, req.query.fields, opts.calls);
   const [{ items, total }, summary, filtersText] = await Promise.all([
     findReportStudents(req.query, { page: 1, limit: PDF_LIMIT, ...opts }),
     reportSummary(req.query, opts),
     describeFilters(req.query, opts),
   ]);
-  studentListPdf(res, items, { filtersText, summary, total, truncated: total > items.length, ...opts });
+  studentListPdf(res, items, { filtersText, summary, total, truncated: total > items.length, fields });
 }
 
 export async function searchXlsx(req, res) {
   const opts = withCalls(req);
+  const fields = pickFields(TABLE_FIELDS, req.query.fields, opts.calls);
   const [{ items }, filtersText] = await Promise.all([
     findReportStudents(req.query, { page: 1, limit: XLSX_LIMIT, ...opts }),
     describeFilters(req.query, opts),
   ]);
-  await studentListXlsx(res, items, filtersText, opts);
+  await studentListXlsx(res, items, filtersText, fields);
+}
+
+export async function searchCsv(req, res) {
+  const opts = withCalls(req);
+  const fields = pickFields(TABLE_FIELDS, req.query.fields, opts.calls);
+  const { items } = await findReportStudents(req.query, { page: 1, limit: XLSX_LIMIT, ...opts });
+  studentListCsv(res, items, fields);
 }
 
 export async function studentScorecard(req, res) {

@@ -507,7 +507,10 @@ export function dayResultPdf(res, day, students, summary) {
 
 // ------------------------------------------------------------------ search report
 
-export function studentListPdf(res, students, { filtersText, summary, total, truncated, calls = false }) {
+export function studentListPdf(res, students, { filtersText, summary, total, truncated, fields }) {
+  // `fields`: the PDF columns chosen in the download dialog (keys from PDF_FIELDS).
+  const show = new Set(fields.map((f) => f.key));
+  const calls = show.has('call');
   const doc = createDoc(res, `student-assessment-report.pdf`, { landscape: true });
   banner(doc, 'Student Assessment Report', filtersText);
   const m = doc.page.margins;
@@ -535,21 +538,22 @@ export function studentListPdf(res, students, { filtersText, summary, total, tru
     const when = s.call.day?.date ? ` · ${new Date(s.call.day.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })}` : '';
     return `${callText(s.call).result}${when}`;
   };
-  table(doc, [
-    { header: '#', width: 3, get: (_s, i) => i + 1 },
-    { header: 'Name', width: 14, bold: true, get: (s) => s.name },
-    { header: 'Phone', width: 8.5, get: (s) => s.phone },
-    { header: 'College', width: calls ? 12 : 15, wrap: true, get: (s) => s.college?.name },
-    { header: 'Course', width: calls ? 8 : 10, wrap: true, get: courseText },
-    ...(calls ? [{ header: 'Last call', width: 11, wrap: true, get: callShort }] : []),
-    { header: 'Year', width: 4, align: 'center', get: (s) => s.year },
-    { header: 'Internship', width: 10, get: (s) => (s.internship?.day ? dayLabel(s.internship.day.date) : cap(s.internshipStatus)) },
-    { header: 'Apt', width: 5, align: 'right', get: (s) => (s.internship?.day ? `${marksOf(s, 'aptitude') ?? '-'}/${s.internship.day.maxMarks.aptitude}` : '') },
-    { header: 'GD', width: 5, align: 'right', get: (s) => (s.internship?.day ? `${marksOf(s, 'gd') ?? '-'}/${s.internship.day.maxMarks.gd}` : '') },
-    { header: 'HR', width: 5, align: 'right', get: (s) => (s.internship?.day ? `${marksOf(s, 'hr') ?? '-'}/${s.internship.day.maxMarks.hr}` : '') },
-    { header: 'Total', width: 6, align: 'right', bold: true, get: (s) => (s.internship?.total != null ? `${s.internship.total}/${maxTotal(s.internship.day)}` : '') },
-    { header: '%', width: 5.5, align: 'right', bold: true, get: (s) => pctText(s.internship?.percentage), color: () => BRAND_DARK },
-  ], students, { fontSize: 8 });
+  const columns = [
+    { key: '#', header: '#', width: 3, get: (_s, i) => i + 1 },
+    { key: 'name', header: 'Name', width: 14, bold: true, get: (s) => s.name },
+    { key: 'phone', header: 'Phone', width: 8.5, get: (s) => s.phone },
+    { key: 'college', header: 'College', width: calls ? 12 : 15, wrap: true, get: (s) => s.college?.name },
+    { key: 'course', header: 'Course', width: calls ? 8 : 10, wrap: true, get: courseText },
+    { key: 'call', header: 'Last call', width: 11, wrap: true, get: callShort },
+    { key: 'year', header: 'Year', width: 4, align: 'center', get: (s) => s.year },
+    { key: 'internship', header: 'Internship', width: 10, get: (s) => (s.internship?.day ? dayLabel(s.internship.day.date) : cap(s.internshipStatus)) },
+    { key: 'aptitude', header: 'Apt', width: 5, align: 'right', get: (s) => (s.internship?.day ? `${marksOf(s, 'aptitude') ?? '-'}/${s.internship.day.maxMarks.aptitude}` : '') },
+    { key: 'gd', header: 'GD', width: 5, align: 'right', get: (s) => (s.internship?.day ? `${marksOf(s, 'gd') ?? '-'}/${s.internship.day.maxMarks.gd}` : '') },
+    { key: 'hr', header: 'HR', width: 5, align: 'right', get: (s) => (s.internship?.day ? `${marksOf(s, 'hr') ?? '-'}/${s.internship.day.maxMarks.hr}` : '') },
+    { key: 'total', header: 'Total', width: 6, align: 'right', bold: true, get: (s) => (s.internship?.total != null ? `${s.internship.total}/${maxTotal(s.internship.day)}` : '') },
+    { key: 'percentage', header: '%', width: 5.5, align: 'right', bold: true, get: (s) => pctText(s.internship?.percentage), color: () => BRAND_DARK },
+  ];
+  table(doc, columns.filter((c) => c.key === '#' || show.has(c.key)), students, { fontSize: 8 });
 
   footers(doc);
   doc.end();

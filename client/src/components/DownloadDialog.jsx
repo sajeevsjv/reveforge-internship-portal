@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { downloadFile, errorMessage } from '../api/client';
 
 const DownloadContext = createContext(null);
@@ -16,18 +16,39 @@ export const slug = (s) => String(s || 'file').toLowerCase().replace(/[^a-z0-9]+
  * Asks for confirmation before every download.
  * Usage: const download = useDownload();
  *        download({ url, fileName, title, details: ['…'], note })  // note: text or a list of warnings
+ * Optional `fields: [{ key, label, group }]` shows a tick box per field, all ticked; the chosen keys
+ * are sent as ?fields=a,b,c (left out when every field is ticked).
  */
 export function DownloadProvider({ children }) {
   const [request, setRequest] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [picked, setPicked] = useState(() => new Set());
   const confirmRef = useRef(null);
 
   const download = useCallback((req) => {
     setError('');
     setBusy(false);
+    setPicked(new Set((req.fields || []).map((f) => f.key)));
     setRequest(req);
   }, []);
+
+  const fields = request?.fields;
+  const groups = useMemo(() => {
+    const map = new Map();
+    for (const f of fields || []) {
+      const g = f.group || 'Fields';
+      if (!map.has(g)) map.set(g, []);
+      map.get(g).push(f);
+    }
+    return [...map];
+  }, [fields]);
+  const toggle = (keys, on) => setPicked((prev) => {
+    const next = new Set(prev);
+    keys.forEach((k) => (on ? next.add(k) : next.delete(k)));
+    return next;
+  });
+  const noneChosen = Boolean(fields?.length) && picked.size === 0;
 
   const close = useCallback(() => {
     if (!busy) setRequest(null);
@@ -35,7 +56,7 @@ export function DownloadProvider({ children }) {
 
   useEffect(() => {
     if (!request) return undefined;
-    confirmRef.current?.focus();
+    confirmRef.current?.focus({ preventScroll: true });
     const onKey = (e) => { if (e.key === 'Escape') close(); };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
@@ -45,7 +66,12 @@ export function DownloadProvider({ children }) {
     setBusy(true);
     setError('');
     try {
-      await downloadFile(request.url, request.fileName);
+      let url = request.url;
+      if (fields?.length && picked.size < fields.length) {
+        const keys = fields.filter((f) => picked.has(f.key)).map((f) => f.key).join(',');
+        url += `${url.includes('?') ? '&' : '?'}fields=${encodeURIComponent(keys)}`;
+      }
+      await downloadFile(url, request.fileName);
       setRequest(null);
     } catch (err) {
       // Blob responses hide the JSON error message; read it back out.
@@ -69,9 +95,9 @@ export function DownloadProvider({ children }) {
       {request && (
         <div className="fixed inset-0 z-50 flex items-end justify-center p-4 sm:items-center" role="dialog" aria-modal="true" aria-labelledby="dl-title">
           <div className="absolute inset-0 bg-ink/40 backdrop-blur-[2px]" onClick={close} />
-          <div className="relative w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl">
-            <div className="bg-brand-gradient h-1.5" />
-            <div className="p-6">
+          <div className={`relative flex max-h-[calc(100dvh-2rem)] w-full flex-col overflow-hidden rounded-2xl bg-white shadow-2xl ${fields?.length ? 'max-w-xl' : 'max-w-md'}`}>
+            <div className="bg-brand-gradient h-1.5 shrink-0" />
+            <div className="overflow-y-auto p-6">
               <div className="flex items-start gap-4">
                 <div className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-xs font-bold uppercase ring-1 ring-inset ${format.tone}`}>
                   {ext || 'file'}
@@ -89,16 +115,58 @@ export function DownloadProvider({ children }) {
                   ))}
                 </ul>
               )}
+              {fields?.length > 0 && (
+                <div role="group" aria-labelledby="dl-fields" className="mt-4 rounded-xl border border-slate-200">
+                  <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-2.5">
+                    <span id="dl-fields" className="text-sm font-semibold text-ink">Fields to include</span>
+                    <div className="flex items-center gap-3 text-xs">
+                      <span className="tabular-nums text-slate-500">{picked.size} of {fields.length}</span>
+                      <button type="button" className="font-medium text-violet-700 hover:underline disabled:text-slate-400 disabled:no-underline" disabled={picked.size === fields.length} onClick={() => toggle(fields.map((f) => f.key), true)}>All</button>
+                      <button type="button" className="font-medium text-violet-700 hover:underline disabled:text-slate-400 disabled:no-underline" disabled={picked.size === 0} onClick={() => toggle(fields.map((f) => f.key), false)}>None</button>
+                    </div>
+                  </div>
+                  <div className="space-y-3 px-4 py-3">
+                    {groups.map(([group, list]) => {
+                      const on = list.filter((f) => picked.has(f.key)).length;
+                      return (
+                        <div key={group}>
+                          <label className="mb-1.5 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                            <input
+                              type="checkbox"
+                              className="h-3.5 w-3.5 accent-violet-600"
+                              checked={on === list.length}
+                              ref={(el) => { if (el) el.indeterminate = on > 0 && on < list.length; }}
+                              onChange={(e) => toggle(list.map((f) => f.key), e.target.checked)}
+                            />
+                            {group}
+                          </label>
+                          <div className="grid grid-cols-1 gap-x-4 gap-y-1 pl-5 sm:grid-cols-2">
+                            {list.map((f) => (
+                              <label key={f.key} className="flex items-center gap-2 rounded py-0.5 text-sm text-slate-700">
+                                <input type="checkbox" className="h-4 w-4 accent-violet-600" checked={picked.has(f.key)} onChange={(e) => toggle([f.key], e.target.checked)} />
+                                {f.label}
+                              </label>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+              {noneChosen && <p className="mt-2 text-xs text-red-600">Tick at least one field to download.</p>}
               {[].concat(request.note || []).length > 0 && (
                 <div className="mt-3 space-y-1 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
                   {[].concat(request.note).map((n) => <p key={n}>⚠ {n}</p>)}
                 </div>
               )}
               {error && <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+            </div>
 
-              <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            {/* Buttons stay in view while a long list of fields scrolls. */}
+            <div className={`flex shrink-0 flex-col-reverse gap-2 px-6 pb-6 sm:flex-row sm:justify-end ${fields?.length ? 'border-t border-slate-100 pt-4' : ''}`}>
                 <button className="btn-secondary" disabled={busy} onClick={close}>Cancel</button>
-                <button ref={confirmRef} className="btn-primary" disabled={busy} onClick={confirm}>
+                <button ref={confirmRef} className="btn-primary" disabled={busy || noneChosen} onClick={confirm}>
                   {busy ? (
                     <>
                       <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />
@@ -111,7 +179,6 @@ export function DownloadProvider({ children }) {
                     </>
                   )}
                 </button>
-              </div>
             </div>
           </div>
         </div>

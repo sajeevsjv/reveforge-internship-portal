@@ -51,6 +51,8 @@ export default function Reports() {
 
   const { data: filters } = useQuery({ queryKey: ['student-filters'], queryFn: () => api.get('/students/filters').then((r) => r.data) });
   const { data: days } = useQuery({ queryKey: ['days', ''], queryFn: () => api.get('/days').then((r) => r.data) });
+  // What each download can include (call fields are for admins only).
+  const { data: fieldChoices } = useQuery({ queryKey: ['report-fields', isAdmin], queryFn: () => api.get('/reports/fields').then((r) => r.data), staleTime: Infinity });
 
   const qs = params.toString();
   const { data, isLoading, isFetching } = useQuery({
@@ -66,19 +68,22 @@ export default function Reports() {
   })();
 
   const confirmDownload = useDownload();
+  const FORMAT_NAME = { pdf: 'PDF', xlsx: 'Excel', csv: 'CSV' };
   const download = (kind) => {
     const total = data?.total || 0;
     const filtered = [...Object.keys(FILTER_DEFS), ...SCORE_KEYS, 'q'].some((k) => params.get(k));
+    const limit = kind === 'pdf' ? 2000 : 20000;
     confirmDownload({
       url: `/reports/students.${kind}?${exportQs}`,
       fileName: `student-assessment-report.${kind}`,
-      title: kind === 'pdf' ? 'Download assessment report (PDF)?' : 'Download assessment report (XLSX)?',
+      title: `Download assessment report (${FORMAT_NAME[kind]})?`,
       details: [
         `${total.toLocaleString('en-IN')} student${total === 1 ? '' : 's'} ${filtered ? 'matching your filters' : '(no filters applied)'}`,
-        'College, course, internship date, marks for each round, total and score',
-        `Sorted the same way as on screen`,
+        'Sorted the same way as on screen',
+        kind === 'pdf' ? 'Untick the columns you don\'t need; the table is resized to fit' : 'Untick the fields you don\'t need',
       ],
-      note: kind === 'pdf' && total > 2000 ? 'The PDF lists the first 2,000 students. Use Excel for the full list.' : null,
+      fields: kind === 'pdf' ? fieldChoices?.pdf : fieldChoices?.table,
+      note: total > limit ? `The ${FORMAT_NAME[kind]} file lists the first ${limit.toLocaleString('en-IN')} students.${kind === 'pdf' ? ' Use CSV or Excel for the full list.' : ''}` : null,
     });
   };
 
@@ -87,6 +92,12 @@ export default function Reports() {
   const num = (key, placeholder) => (
     <input type="number" min="0" step="0.5" className="input" placeholder={placeholder} value={params.get(key) || ''} onChange={(e) => update({ [key]: e.target.value })} />
   );
+  // A score typed into the link that isn't one of the steps still shows as chosen.
+  const scoreSteps = (() => {
+    const steps = [90, 80, 70, 60, 50, 40];
+    const cur = Number(params.get('minPercentage'));
+    return params.get('minPercentage') && Number.isFinite(cur) && !steps.includes(cur) ? [...steps, cur].sort((a, b) => b - a) : steps;
+  })();
   const extraActive = ['from', 'to', 'maxPercentage', 'minAptitude', 'minGd', 'minHr', 'assessed'].filter((k) => params.get(k)).length;
 
   return (
@@ -96,8 +107,9 @@ export default function Reports() {
         subtitle="Find students by score and download the results."
         actions={
           <>
-            <button className="btn-secondary" disabled={!data?.total} onClick={() => download('xlsx')}>Report (XLSX)</button>
-            <button className="btn-primary" disabled={!data?.total} onClick={() => download('pdf')}>Report (PDF)</button>
+            <button className="btn-secondary" disabled={!data?.total || !fieldChoices} onClick={() => download('csv')}>CSV</button>
+            <button className="btn-secondary" disabled={!data?.total || !fieldChoices} onClick={() => download('xlsx')}>Excel</button>
+            <button className="btn-primary" disabled={!data?.total || !fieldChoices} onClick={() => download('pdf')}>PDF report</button>
           </>
         }
       />
@@ -120,7 +132,7 @@ export default function Reports() {
           values={Object.fromEntries(params)}
           onChange={(k, v) => update({ [k]: v })}
           primary={['college']}
-          more={['course', 'department', 'year', 'interestedIn', 'place', 'status']}
+          more={['course', 'department', 'year', 'yearOfPassing', 'interestedIn', 'place', 'status']}
           extraActive={extraActive}
           leading={
             <>
@@ -140,7 +152,7 @@ export default function Reports() {
                 onChange={(e) => update({ minPercentage: e.target.value })}
               >
                 <option value="">Any overall score</option>
-                {[90, 80, 70, 60, 50, 40].map((n) => <option key={n} value={n}>Score {n}% and above</option>)}
+                {scoreSteps.map((n) => <option key={n} value={n}>Score {n}% and above</option>)}
               </select>
               {isAdmin && (
                 <select
@@ -182,7 +194,7 @@ export default function Reports() {
       )}
       {active > 0 && (
         <div className="mb-3 flex justify-end px-1 text-sm">
-          <button className="font-medium text-violet-700 hover:underline" onClick={() => { setSearch(''); setParams({}, { replace: true }); }}>Clear filters</button>
+          <button className="font-medium text-violet-700 hover:underline" onClick={() => { setSearch(''); setParams(params.get('sort') ? { sort: params.get('sort') } : {}, { replace: true }); }}>Clear filters</button>
         </div>
       )}
 

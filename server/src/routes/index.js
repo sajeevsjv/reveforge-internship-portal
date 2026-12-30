@@ -108,6 +108,8 @@ router.delete('/calls/:id', admin, calls.deleteCall);
 router.get('/reports/students', reports.search);
 router.get('/reports/students.pdf', reports.searchPdf);
 router.get('/reports/students.xlsx', reports.searchXlsx);
+router.get('/reports/students.csv', reports.searchCsv);
+router.get('/reports/fields', reports.reportFields);
 router.get('/reports/student/:id/scorecard.pdf', reports.studentScorecard);
 router.get('/reports/day/:id/result-sheet.pdf', reports.dayPdf);
 router.get('/reports/day/:id/result-sheet.xlsx', reports.dayXlsx);

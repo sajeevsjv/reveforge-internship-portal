@@ -1,7 +1,6 @@
 import ExcelJS from 'exceljs';
 import { env } from '../config/env.js';
 import { maxTotal } from '../utils/scoring.js';
-import { callText } from './call.service.js';
 
 const dayText = (d) => (d ? new Date(d).toISOString().slice(0, 10) : '');
 const marks = (s, r) => s.internship?.[r]?.marks ?? null;
@@ -94,41 +93,36 @@ function addTable(wb, name, title, columns, rows) {
   return ws;
 }
 
-// Latest availability call (admin exports only).
-const callColumns = [
-  { header: 'Last call result', key: 'callResult', width: 16 },
-  { header: 'Called for', key: 'callDay', width: 13 },
-  { header: 'Last called on', key: 'callAt', width: 17 },
-  { header: 'Calls', key: 'callAttempts', width: 7 },
-  { header: 'Call remarks', key: 'callRemarks', width: 40 },
-  { header: 'Follow-up on', key: 'followUpAt', width: 17 },
-  { header: 'Follow-up remarks', key: 'followUpRemarks', width: 34 },
-];
-const stamp = (d) => (d ? new Date(d).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '');
-function callRow(s) {
-  const c = s.call;
-  return {
-    callResult: callText(c).result,
-    callDay: dayText(c?.day?.date),
-    callAt: stamp(c?.at),
-    callAttempts: c?.attempts ?? null,
-    callRemarks: c?.remarks || '',
-    followUpAt: stamp(c?.followUpAt),
-    followUpRemarks: c?.followUpRemarks || '',
-  };
-}
-
-export async function studentListXlsx(res, students, filtersText, { calls = false } = {}) {
+/** Student assessment report: only the chosen fields (see reportFields.js), in their order. */
+export async function studentListXlsx(res, students, filtersText, fields) {
   const wb = new ExcelJS.Workbook();
   wb.creator = env.org.name;
   addTable(
     wb,
     'Students',
     `${env.org.name} · Student assessment report · ${filtersText}`,
-    [...baseColumns, { header: 'Status', key: 'status', width: 11 }, ...scoreColumns, ...(calls ? callColumns : [])],
-    students.map((s) => (calls ? { ...row(s), ...callRow(s) } : row(s)))
+    fields,
+    students.map((s) => Object.fromEntries(fields.map((f) => [f.key, f.get(s)])))
   );
   await send(res, wb, 'student-assessment-report.xlsx');
+}
+
+// A cell that starts with one of these could run as a formula when the CSV is opened in a spreadsheet.
+const FORMULA_START = /^[=+\-@\t\r]/;
+const csvCell = (v) => {
+  if (v === null || v === undefined) return '';
+  let text = String(v);
+  if (typeof v === 'string' && FORMULA_START.test(text)) text = `'${text}`;
+  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+};
+
+/** The same report as CSV, with a BOM so Excel reads names in any script correctly. */
+export function studentListCsv(res, students, fields) {
+  const lines = [fields.map((f) => csvCell(f.header)).join(',')];
+  for (const s of students) lines.push(fields.map((f) => csvCell(f.get(s))).join(','));
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="student-assessment-report.csv"');
+  res.end(`\uFEFF${lines.join('\r\n')}\r\n`);
 }
 
 export async function dayResultXlsx(res, day, students, fileSlug) {

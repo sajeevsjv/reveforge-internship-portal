@@ -22,6 +22,8 @@ const dateOnly = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(str(v)) ? new Date(`${str(v)
  */
 export async function buildReportFilter(q, { calls = false } = {}) {
   const filter = buildStudentFilter({ ...q, day: undefined });
+  // The summary and sorting run as aggregations, which (unlike find) don't turn id text into ObjectIds.
+  if (typeof filter.college === 'string') filter.college = new mongoose.Types.ObjectId(filter.college);
   const and = [];
 
   const from = dateOnly(q.from);
@@ -59,29 +61,56 @@ export async function buildReportFilter(q, { calls = false } = {}) {
   return filter;
 }
 
+/**
+ * Report sorts. Students without the sorted value (no score yet, no internship) always come last,
+ * also when sorting lowest first. "Latest internship" sorts by the internship's date.
+ */
+const has = (path) => ({ $cond: [{ $isNumber: `$${path}` }, 0, 1] });
 const SORTS = {
-  name: { name: 1, _id: 1 },
-  '-percentage': { 'internship.percentage': -1, name: 1 },
-  percentage: { 'internship.percentage': 1, name: 1 },
-  '-aptitude': { 'internship.aptitude.marks': -1, name: 1 },
-  '-gd': { 'internship.gd.marks': -1, name: 1 },
-  '-hr': { 'internship.hr.marks': -1, name: 1 },
-  '-date': { 'internship.assignedAt': -1, name: 1 },
+  name: { keys: { name: 1 } },
+  '-percentage': { missing: has('internship.percentage'), keys: { 'internship.percentage': -1, name: 1 } },
+  percentage: { missing: has('internship.percentage'), keys: { 'internship.percentage': 1, name: 1 } },
+  '-aptitude': { missing: has('internship.aptitude.marks'), keys: { 'internship.aptitude.marks': -1, name: 1 } },
+  '-gd': { missing: has('internship.gd.marks'), keys: { 'internship.gd.marks': -1, name: 1 } },
+  '-hr': { missing: has('internship.hr.marks'), keys: { 'internship.hr.marks': -1, name: 1 } },
+  '-date': { byDayDate: true, keys: { _dayDate: -1, name: 1 } },
 };
+// Names sort the same in any letter case.
+const COLLATION = { locale: 'en', strength: 2 };
 
 export async function findReportStudents(q, { page = 1, limit = 25, calls = false } = {}) {
   const filter = await buildReportFilter(q, { calls });
   const sort = SORTS[str(q.sort)] || SORTS['-percentage'];
-  const [items, total] = await Promise.all([
-    Student.find(filter)
-      .sort(sort)
-      .skip((page - 1) * limit)
-      .limit(limit)
-      .populate('college', 'name')
-      .populate('internship.day', 'title date maxMarks commonRemarks')
-      .lean(),
+
+  const pipeline = [{ $match: filter }];
+  if (sort.byDayDate) {
+    pipeline.push(
+      { $lookup: { from: InternshipDay.collection.name, localField: 'internship.day', foreignField: '_id', as: '_day', pipeline: [{ $project: { date: 1 } }] } },
+      { $addFields: { _dayDate: { $first: '$_day.date' } } },
+      { $addFields: { _missing: { $cond: [{ $ifNull: ['$_dayDate', false] }, 0, 1] } } }
+    );
+  } else if (sort.missing) {
+    pipeline.push({ $addFields: { _missing: sort.missing } });
+  }
+  pipeline.push(
+    { $sort: { ...(sort.missing || sort.byDayDate ? { _missing: 1 } : {}), ...sort.keys, _id: 1 } },
+    { $skip: (page - 1) * limit },
+    { $limit: limit },
+    { $project: { _id: 1 } }
+  );
+
+  const [ordered, total] = await Promise.all([
+    Student.aggregate(pipeline).collation(COLLATION).allowDiskUse(true),
     Student.countDocuments(filter),
   ]);
+  const ids = ordered.map((r) => r._id);
+  const docs = await Student.find({ _id: { $in: ids } })
+    .populate('college', 'name')
+    .populate('internship.day', 'title date maxMarks commonRemarks')
+    .lean();
+  const byId = new Map(docs.map((d) => [String(d._id), d]));
+  const items = ids.map((id) => byId.get(String(id))).filter(Boolean);
+
   if (calls && items.length) {
     const latest = await latestCallsAnyDay(items.map((s) => s._id));
     for (const s of items) s.call = latest.get(String(s._id)) || null;
