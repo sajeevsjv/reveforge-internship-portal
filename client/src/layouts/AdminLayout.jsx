@@ -34,7 +34,7 @@ function ToggleArrow({ collapsed }) {
 }
 
 // open: the mobile drawer is showing (menu items glide in one after another).
-function Sidebar({ isAdmin, onClose, onToggle, open = true, rail = false, collapsed = false }) {
+function Sidebar({ isAdmin, user, logout, onClose, onToggle, open = true, rail = false, collapsed = false }) {
   const [tip, setTip] = useState(null); // tooltip for the collapsed rail: { label, top }
   const rootRef = useRef(null);
   const showTip = (e, label) => {
@@ -43,6 +43,22 @@ function Sidebar({ isAdmin, onClose, onToggle, open = true, rail = false, collap
     setTip({ label, top: r.top - rootRef.current.getBoundingClientRect().top + r.height / 2 });
   };
   useEffect(() => { if (!collapsed) setTip(null); }, [collapsed]);
+
+  // Account menu at the bottom: opens above the user (expanded) or beside the avatar (collapsed).
+  const [menu, setMenu] = useState(false);
+  const location = useLocation();
+  useEffect(() => setMenu(false), [location.pathname, collapsed]);
+  useEffect(() => {
+    if (!menu) return undefined;
+    const onDown = (e) => { if (!rootRef.current?.querySelector('[data-user-area]')?.contains(e.target)) setMenu(false); };
+    const onKey = (e) => { if (e.key === 'Escape') setMenu(false); };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [menu]);
   const fade = `transition-opacity ${EASE} ${collapsed ? 'opacity-0' : 'opacity-100 delay-75'}`;
 
   return (
@@ -109,8 +125,56 @@ function Sidebar({ isAdmin, onClose, onToggle, open = true, rail = false, collap
             </NavLink>
           ))}
         </nav>
+
+        {user && (
+          <div className="shrink-0 border-t border-slate-100 p-3" data-user-area>
+            <button
+              onClick={() => { setTip(null); setMenu((m) => !m); }}
+              onMouseEnter={(e) => !menu && showTip(e, user.name)}
+              onMouseLeave={() => setTip(null)}
+              className={`group flex w-full items-center gap-3 overflow-hidden rounded-xl py-2 pl-2 pr-2.5 text-left transition-[max-width,background-color] ${EASE} hover:bg-slate-50 ${
+                menu ? 'bg-slate-50' : ''
+              } ${rail && collapsed ? 'max-w-12' : 'max-w-full'}`}
+              aria-haspopup="menu"
+              aria-expanded={menu}
+              aria-label={`Account: ${user.name}`}
+            >
+              <span className="bg-brand-gradient flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-semibold text-white shadow-sm">
+                {user.name?.[0]?.toUpperCase()}
+              </span>
+              <span className={`min-w-0 flex-1 leading-tight ${rail ? fade : ''}`}>
+                <span className="block truncate text-sm font-semibold text-ink">{user.name}</span>
+                <span className="block truncate text-xs capitalize text-slate-500">{user.role}</span>
+              </span>
+              <Icon d="M8 15l4 4 4-4M8 9l4-4 4 4" className={`h-4 w-4 shrink-0 text-slate-400 group-hover:text-slate-600 ${rail ? fade : ''}`} />
+            </button>
+          </div>
+        )}
       </div>
       </div>
+
+      {menu && user && (
+        <div
+          role="menu"
+          data-user-area
+          className={`absolute z-50 w-60 origin-bottom-left animate-[menu-in_140ms_ease-out] overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-xl shadow-slate-900/10 ${
+            collapsed ? 'bottom-3 left-full ml-3' : 'bottom-[76px] left-3 right-3 w-auto'
+          }`}
+        >
+          <div className="border-b border-slate-100 px-4 py-3">
+            <div className="truncate text-sm font-semibold text-ink">{user.name}</div>
+            <div className="truncate text-xs text-slate-500">{user.email}</div>
+          </div>
+          <NavLink to="/account" role="menuitem" className="flex items-center gap-2.5 px-4 py-2.5 text-sm text-slate-700 hover:bg-slate-50">
+            <Icon d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" className="h-4 w-4 text-slate-400" />
+            My account
+          </NavLink>
+          <button role="menuitem" onClick={logout} className="flex w-full items-center gap-2.5 px-4 py-2.5 text-sm font-medium text-red-600 hover:bg-red-50">
+            <Icon d="M15 3h4a2 2 0 012 2v14a2 2 0 01-2 2h-4M10 17l5-5-5-5M15 12H3" className="h-4 w-4" />
+            Sign out
+          </button>
+        </div>
+      )}
 
       {/* Outside the clipped area so it can show beside the rail. */}
       {collapsed && tip && (
@@ -131,62 +195,6 @@ const initialCollapsed = () => {
   } catch { /* storage blocked: fall back to screen width */ }
   return typeof window !== 'undefined' && window.innerWidth < 1280;
 };
-
-/** Avatar button in the top bar with the signed-in user, My account and Sign out. */
-function UserMenu({ user, logout }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef(null);
-  const location = useLocation();
-
-  useEffect(() => setOpen(false), [location.pathname]);
-  useEffect(() => {
-    if (!open) return undefined;
-    const onDown = (e) => { if (!ref.current?.contains(e.target)) setOpen(false); };
-    const onKey = (e) => { if (e.key === 'Escape') setOpen(false); };
-    document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
-
-  return (
-    <div className="relative" ref={ref}>
-      <button
-        className="flex items-center gap-2.5 rounded-full py-1 pl-1 pr-2 transition hover:bg-slate-100 sm:pr-3"
-        onClick={() => setOpen(!open)}
-        aria-haspopup="menu"
-        aria-expanded={open}
-      >
-        <span className="bg-brand-gradient flex h-8 w-8 items-center justify-center rounded-full text-sm font-semibold text-white">
-          {user?.name?.[0]?.toUpperCase()}
-        </span>
-        <span className="hidden text-left leading-tight sm:block">
-          <span className="block max-w-[160px] truncate text-sm font-semibold text-ink">{user?.name}</span>
-          <span className="block text-xs capitalize text-slate-500">{user?.role}</span>
-        </span>
-        <Icon d="M6 9l6 6 6-6" className={`h-4 w-4 text-slate-400 transition ${open ? 'rotate-180' : ''}`} />
-      </button>
-      {open && (
-        <div role="menu" className="absolute right-0 z-50 mt-2 w-56 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-lg shadow-slate-900/10">
-          <div className="border-b border-slate-100 px-4 py-3">
-            <div className="truncate text-sm font-semibold text-ink">{user?.name}</div>
-            <div className="truncate text-xs text-slate-500">{user?.email}</div>
-          </div>
-          <NavLink to="/account" role="menuitem" className="flex items-center gap-2.5 px-4 py-2.5 text-sm text-slate-700 hover:bg-slate-50">
-            <Icon d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" className="h-4 w-4 text-slate-400" />
-            My account
-          </NavLink>
-          <button role="menuitem" onClick={logout} className="flex w-full items-center gap-2.5 px-4 py-2.5 text-sm font-medium text-red-600 hover:bg-red-50">
-            <Icon d="M15 3h4a2 2 0 012 2v14a2 2 0 01-2 2h-4M10 17l5-5-5-5M15 12H3" className="h-4 w-4" />
-            Sign out
-          </button>
-        </div>
-      )}
-    </div>
-  );
-}
 
 export default function AdminLayout() {
   const { user, isAdmin, logout } = useAuth();
@@ -230,12 +238,12 @@ export default function AdminLayout() {
     <div className="min-h-screen bg-slate-50">
       {/* Desktop sidebar */}
       <aside className={`fixed inset-y-0 left-0 z-40 hidden border-r border-slate-200 bg-white transition-[width] ${EASE} will-change-[width] md:block ${collapsed ? 'w-[72px]' : 'w-64'}`}>
-        <Sidebar isAdmin={isAdmin} rail collapsed={collapsed} onToggle={toggleSidebar} />
+        <Sidebar isAdmin={isAdmin} user={user} logout={logout} rail collapsed={collapsed} onToggle={toggleSidebar} />
       </aside>
 
-      {/* Top bar: menu + logo on small screens, user menu on every screen */}
-      <header className={`sticky top-0 z-30 flex h-16 items-center justify-between gap-3 border-b border-slate-200 bg-white/90 px-4 backdrop-blur sm:px-6 md:justify-end lg:px-8 ${offset}`}>
-        <div className="flex items-center gap-2 md:hidden">
+      {/* Phones only: menu button + logo (on larger screens the sidebar holds everything, user included) */}
+      <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-slate-200 bg-white/90 px-4 backdrop-blur md:hidden">
+        <div className="flex items-center gap-2">
           <button className="-ml-2 rounded-lg p-2 text-slate-600 hover:bg-slate-100" onClick={() => setMenuOpen(true)} aria-label="Open menu">
             <Icon d="M4 6h16M4 12h16M4 18h16" />
           </button>
@@ -243,7 +251,10 @@ export default function AdminLayout() {
             <img src="/brand/reveforge-logo.png" alt="Reveforge" className="h-7 w-auto" />
           </NavLink>
         </div>
-        <UserMenu user={user} logout={logout} />
+        <button onClick={() => setMenuOpen(true)} aria-label={`Account: ${user?.name}`}
+          className="bg-brand-gradient flex h-8 w-8 items-center justify-center rounded-full text-sm font-semibold text-white">
+          {user?.name?.[0]?.toUpperCase()}
+        </button>
       </header>
       <div className={`fixed inset-0 z-40 md:hidden ${menuOpen ? '' : 'pointer-events-none'}`} aria-hidden={!menuOpen}>
         <div className={`absolute inset-0 bg-ink/40 backdrop-blur-[2px] transition-opacity duration-300 ease-out ${menuOpen ? 'opacity-100' : 'opacity-0'}`} onClick={() => setMenuOpen(false)} />
@@ -252,7 +263,7 @@ export default function AdminLayout() {
             menuOpen ? 'translate-x-0 duration-[350ms] ease-[cubic-bezier(0.22,1,0.36,1)]' : '-translate-x-full duration-[250ms] ease-[cubic-bezier(0.4,0,1,1)]'
           }`}
         >
-          <Sidebar isAdmin={isAdmin} open={menuOpen} onClose={() => setMenuOpen(false)} />
+          <Sidebar isAdmin={isAdmin} user={user} logout={logout} open={menuOpen} onClose={() => setMenuOpen(false)} />
         </aside>
       </div>
 

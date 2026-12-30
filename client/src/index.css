@@ -73,3 +73,9 @@
 @media (prefers-reduced-motion: reduce) {
   .rf-draw path { animation: none; stroke-opacity: 0; fill-opacity: 1; }
 }
+
+/* Sidebar account menu: pops up from the bottom */
+@keyframes menu-in {
+  from { opacity: 0; transform: translateY(6px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
