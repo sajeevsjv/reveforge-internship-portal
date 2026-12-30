@@ -50,7 +50,8 @@ function Sidebar({ isAdmin, user, logout, onClose, onToggle, open = true, rail =
   useEffect(() => setMenu(false), [location.pathname, collapsed]);
   useEffect(() => {
     if (!menu) return undefined;
-    const onDown = (e) => { if (!rootRef.current?.querySelector('[data-user-area]')?.contains(e.target)) setMenu(false); };
+    // Both the user button and the menu are marked data-user-area: a press on either keeps the menu open.
+    const onDown = (e) => { if (!e.target.closest?.('[data-user-area]')) setMenu(false); };
     const onKey = (e) => { if (e.key === 'Escape') setMenu(false); };
     document.addEventListener('mousedown', onDown);
     document.addEventListener('keydown', onKey);
