@@ -9,7 +9,9 @@ import Spinner from '../components/Spinner';
 import { useAuth } from '../context/AuthContext';
 import { ROUNDS, ROUND_LABELS } from '../utils/scoring';
 import { formatDateTime, formatDay, formatDayLong, ordinalYear } from '../utils/format';
-import { CallOutcome, FollowUp } from '../components/callLabels';
+import { CallOutcome, FollowUp, PhoneLinks } from '../components/callLabels';
+import CallEditor, { CALL_QUERY_KEYS } from '../components/CallEditor';
+import LogCallDrawer from '../components/LogCallDrawer';
 import { WarningCard } from '../components/WarningCards';
 import CourseLine from '../components/CourseLine';
 
@@ -79,17 +81,122 @@ function EditForm({ student, colleges, onDone }) {
   );
 }
 
+const CAN_CALL = ['eligible', 'absent'];
+const useStudentCalls = (studentId) => useQuery({
+  queryKey: ['student-calls', studentId],
+  queryFn: () => api.get(`/students/${studentId}/calls`).then((r) => r.data.items),
+});
+
+/**
+ * Lead status at the top of the profile (admin): the latest call result, comment and follow-up,
+ * editable in place, plus "Log new call" for an open internship day.
+ */
+function LeadStatus({ student }) {
+  const { data: calls, isLoading } = useStudentCalls(student._id);
+  const [editing, setEditing] = useState(false);
+  const [dayId, setDayId] = useState('');
+  const [logging, setLogging] = useState(false);
+  const { data: openDays } = useQuery({
+    queryKey: ['days', 'upcoming'],
+    queryFn: () => api.get('/days?when=upcoming').then((r) => r.data.items.filter((d) => d.status !== 'completed')),
+  });
+
+  const last = calls?.[0];
+  const onDayId = String(student.internship?.day?._id || student.internship?.day || '');
+  // Days this student can still be called for: any open day if they're free, else only their own day.
+  const callable = (openDays || []).filter((d) => CAN_CALL.includes(student.internshipStatus) || String(d._id) === onDayId);
+  const defaultDay = callable.find((d) => String(d._id) === String(last?.day?._id))?._id || callable[0]?._id || '';
+  const chosen = dayId && callable.some((d) => d._id === dayId) ? dayId : defaultDay;
+  const day = callable.find((d) => d._id === chosen);
+
+  // "Last call" box in the panel: the latest call about the chosen day.
+  const lastForDay = (calls || []).find((c) => String(c.day?._id) === String(chosen));
+  const drawerStudent = {
+    ...student,
+    call: lastForDay && { ...lastForDay, at: lastForDay.createdAt, by: lastForDay.calledBy?.name },
+  };
+  const waitingFollowUp = last && !last.followUpAt && last.status !== 'wrong_number'
+    && !['available', 'not_available'].includes(last.availability);
+
+  return (
+    <div className="card mb-6 overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-3">
+        <div className="flex items-center gap-2">
+          <h2 className="font-semibold text-ink">Lead status</h2>
+          <span className="text-sm"><PhoneLinks phone={student.phone} /></span>
+        </div>
+        {callable.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <select className="input w-auto py-1.5 text-sm" value={chosen} onChange={(e) => setDayId(e.target.value)} aria-label="Internship day for the call">
+              {callable.map((d) => <option key={d._id} value={d._id}>For {formatDay(d.date)}</option>)}
+            </select>
+            <button className="btn-primary py-1.5" onClick={() => setLogging(true)}>📞 Log new call</button>
+          </div>
+        ) : (
+          <span className="text-xs text-slate-500">
+            {CAN_CALL.includes(student.internshipStatus) ? 'Create an internship day to log calls.' : 'No open day to call for.'}
+          </span>
+        )}
+      </div>
+
+      <div className="px-5 py-4">
+        {isLoading ? (
+          <p className="text-sm text-slate-400">Loading…</p>
+        ) : !last ? (
+          <p className="text-sm text-slate-500">Not called yet.{callable.length > 0 && ' Use “Log new call” after calling the student.'}</p>
+        ) : (
+          <>
+            <div className="grid gap-4 sm:grid-cols-[auto_1fr_auto] sm:items-start">
+              <div>
+                <div className="text-xs font-medium text-slate-500">Status</div>
+                <div className="mt-1 flex items-center gap-2">
+                  <CallOutcome call={last} />
+                  <span className="text-xs text-slate-500">for {last.day ? formatDay(last.day.date) : 'a deleted day'}</span>
+                </div>
+                <div className="mt-1 text-[11px] text-slate-400">{formatDateTime(last.createdAt)}{last.calledBy?.name && ` · ${last.calledBy.name}`}</div>
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs font-medium text-slate-500">Comment</div>
+                <p className={`mt-1 whitespace-pre-line text-sm ${last.remarks ? 'text-slate-700' : 'text-slate-400'}`}>{last.remarks || 'No comment'}</p>
+              </div>
+              <div>
+                <div className="text-xs font-medium text-slate-500">Follow-up</div>
+                <div className="mt-1">
+                  {last.followUpAt ? <FollowUp at={last.followUpAt} /> : (
+                    <span className={`text-xs ${waitingFollowUp ? 'font-medium text-amber-700' : 'text-slate-400'}`}>{waitingFollowUp ? 'Not set' : '—'}</span>
+                  )}
+                </div>
+                {last.followUpRemarks && <p className="mt-1 max-w-[220px] text-xs text-slate-500">{last.followUpRemarks}</p>}
+              </div>
+            </div>
+            {editing ? (
+              <CallEditor key={last._id} call={last} onDone={() => setEditing(false)} />
+            ) : (
+              <button className="btn-secondary mt-4 py-1.5 text-sm" onClick={() => setEditing(true)}>✎ Update status, comment or follow-up</button>
+            )}
+          </>
+        )}
+      </div>
+
+      <LogCallDrawer
+        open={logging && Boolean(day)}
+        student={drawerStudent}
+        day={day}
+        onClose={() => setLogging(false)}
+      />
+    </div>
+  );
+}
+
 /** Every availability call to the student, newest first (admin). */
 function CallHistory({ studentId, studentName }) {
   const qc = useQueryClient();
   const [removing, setRemoving] = useState(null);
   const [clearing, setClearing] = useState(false);
   const [clearOk, setClearOk] = useState(false);
-  const { data: calls, isLoading } = useQuery({
-    queryKey: ['student-calls', studentId],
-    queryFn: () => api.get(`/students/${studentId}/calls`).then((r) => r.data.items),
-  });
-  const refresh = () => ['student-calls', 'students', 'day-available'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+  const [editingId, setEditingId] = useState(null);
+  const { data: calls, isLoading } = useStudentCalls(studentId);
+  const refresh = () => CALL_QUERY_KEYS.forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
   const del = useMutation({
     mutationFn: (callId) => api.delete(`/calls/${callId}`),
     onSuccess: () => {
@@ -112,9 +219,8 @@ function CallHistory({ studentId, studentName }) {
   return (
     <div className="card mt-6 p-6">
       <div className="mb-4 flex items-center justify-between gap-3">
-        <h2 className="font-semibold text-ink">Calls {calls?.length ? <span className="font-normal text-slate-400">({calls.length})</span> : null}</h2>
+        <h2 className="font-semibold text-ink">Call history {calls?.length ? <span className="font-normal text-slate-400">({calls.length})</span> : null}</h2>
         <div className="flex items-center gap-3">
-          <span className="hidden text-xs text-slate-500 sm:inline">Log calls from Students → “Calling for” an internship day</span>
           {calls?.length > 0 && (
             <button className="btn-danger-soft px-3 py-1.5 text-xs" onClick={() => { setClearOk(false); clearAll.reset(); setClearing(true); }}>Delete all calls</button>
           )}
@@ -134,7 +240,12 @@ function CallHistory({ studentId, studentName }) {
                 <span className="text-slate-500">for</span>
                 {c.day ? <Link className="font-medium text-violet-700 hover:underline" to={`/days/${c.day._id}`}>{formatDay(c.day.date)}</Link> : <span className="text-slate-400">deleted day</span>}
                 <span className="text-xs text-slate-400">· {formatDateTime(c.createdAt)}{c.calledBy?.name && ` · ${c.calledBy.name}`}</span>
-                <button className="ml-auto text-xs text-slate-400 hover:text-red-600" onClick={() => setRemoving(c)}>Delete</button>
+                <span className="ml-auto flex gap-3">
+                  <button className="text-xs font-medium text-violet-700 hover:underline" onClick={() => setEditingId(editingId === c._id ? null : c._id)}>
+                    {editingId === c._id ? 'Close' : 'Edit'}
+                  </button>
+                  <button className="text-xs text-slate-400 hover:text-red-600" onClick={() => setRemoving(c)}>Delete</button>
+                </span>
               </div>
               {c.remarks && <p className="mt-1 whitespace-pre-line text-sm text-slate-700">{c.remarks}</p>}
               {(c.followUpAt || c.followUpRemarks) && (
@@ -142,6 +253,7 @@ function CallHistory({ studentId, studentName }) {
                   <b className="text-slate-600">Follow-up</b>{c.followUpAt && <> · <FollowUp at={c.followUpAt} /></>}{c.followUpRemarks && ` · ${c.followUpRemarks}`}
                 </p>
               )}
+              {editingId === c._id && <CallEditor call={c} onDone={() => setEditingId(null)} />}
             </li>
           ))}
         </ol>
@@ -293,6 +405,8 @@ export default function StudentProfile() {
         </div>
       )}
 
+      {isAdmin && !editing && <LeadStatus student={s} />}
+
       {editing ? (
         <EditForm student={s} colleges={filters?.colleges} onDone={() => setEditing(false)} />
       ) : (
@@ -318,7 +432,7 @@ export default function StudentProfile() {
             <h2 className="mb-4 font-semibold text-ink">Internship</h2>
             {!i ? (
               <p className="text-sm text-slate-500">
-                Not called yet. This student is <b className="text-emerald-700">eligible</b> for the one-day internship.
+                Not added to an internship day yet. This student is <b className="text-emerald-700">eligible</b> for the one-day internship.
               </p>
             ) : (
               <dl className="space-y-3">

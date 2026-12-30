@@ -2,32 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, errorMessage } from '../api/client';
 import { formatDay, formatDateTime } from '../utils/format';
-import { AVAILABILITY, CALL_STATUS, NEEDS_FOLLOW_UP, CallOutcome, PhoneLinks } from './callLabels';
+import { AVAILABILITY, CALL_STATUS, NEEDS_FOLLOW_UP, CallOutcome, Chip, PhoneLinks, tomorrowAt10 } from './callLabels';
 
-const pad = (n) => String(n).padStart(2, '0');
-const toLocalInput = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-const tomorrowAt10 = () => {
-  const d = new Date();
-  d.setDate(d.getDate() + 1);
-  d.setHours(10, 0, 0, 0);
-  return toLocalInput(d);
-};
 const EMPTY = { status: '', availability: '', remarks: '', followUpAt: '', followUpRemarks: '' };
-
-function Chip({ active, onClick, children, tone = 'violet' }) {
-  const on = {
-    violet: 'border-violet-600 bg-violet-600 text-white',
-    green: 'border-emerald-600 bg-emerald-600 text-white',
-    red: 'border-red-600 bg-red-600 text-white',
-    amber: 'border-amber-500 bg-amber-500 text-white',
-  }[tone];
-  return (
-    <button type="button" onClick={onClick}
-      className={`rounded-lg border px-3 py-2 text-sm font-medium transition ${active ? on : 'border-slate-300 bg-white text-slate-700 hover:border-violet-400 hover:bg-violet-50'}`}>
-      {children}
-    </button>
-  );
-}
 
 /**
  * Side panel to record one availability call for a day.
