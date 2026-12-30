@@ -24,12 +24,14 @@ export function DownloadProvider({ children }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [picked, setPicked] = useState(() => new Set());
+  const [fieldsOpen, setFieldsOpen] = useState(false);
   const confirmRef = useRef(null);
 
   const download = useCallback((req) => {
     setError('');
     setBusy(false);
     setPicked(new Set((req.fields || []).map((f) => f.key)));
+    setFieldsOpen(false);
     setRequest(req);
   }, []);
 
@@ -49,6 +51,8 @@ export function DownloadProvider({ children }) {
     return next;
   });
   const noneChosen = Boolean(fields?.length) && picked.size === 0;
+  const leftOut = (fields || []).filter((f) => !picked.has(f.key)).map((f) => f.label);
+  const fieldsSummary = !fields?.length ? '' : leftOut.length === 0 ? `All ${fields.length} fields` : noneChosen ? 'No fields ticked' : `${picked.size} of ${fields.length} fields`;
 
   const close = useCallback(() => {
     if (!busy) setRequest(null);
@@ -59,7 +63,13 @@ export function DownloadProvider({ children }) {
     confirmRef.current?.focus({ preventScroll: true });
     const onKey = (e) => { if (e.key === 'Escape') close(); };
     document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
+    // The page behind stays still while the dialog is open.
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.body.style.overflow = prevOverflow;
+    };
   }, [request, close]);
 
   const confirm = async () => {
@@ -95,9 +105,9 @@ export function DownloadProvider({ children }) {
       {request && (
         <div className="fixed inset-0 z-50 flex items-end justify-center p-4 sm:items-center" role="dialog" aria-modal="true" aria-labelledby="dl-title">
           <div className="absolute inset-0 bg-ink/40 backdrop-blur-[2px]" onClick={close} />
-          <div className={`relative flex max-h-[calc(100dvh-2rem)] w-full flex-col overflow-hidden rounded-2xl bg-white shadow-2xl ${fields?.length ? 'max-w-xl' : 'max-w-md'}`}>
+          <div className={`relative flex max-h-[calc(100dvh-2rem)] w-full flex-col overflow-hidden rounded-2xl bg-white shadow-2xl ${fields?.length ? 'max-w-lg' : 'max-w-md'}`}>
             <div className="bg-brand-gradient h-1.5 shrink-0" />
-            <div className="overflow-y-auto p-6">
+            <div className="overflow-y-auto overscroll-contain p-6">
               <div className="flex items-start gap-4">
                 <div className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-xs font-bold uppercase ring-1 ring-inset ${format.tone}`}>
                   {ext || 'file'}
@@ -116,42 +126,59 @@ export function DownloadProvider({ children }) {
                 </ul>
               )}
               {fields?.length > 0 && (
-                <div role="group" aria-labelledby="dl-fields" className="mt-4 rounded-xl border border-slate-200">
-                  <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-2.5">
-                    <span id="dl-fields" className="text-sm font-semibold text-ink">Fields to include</span>
-                    <div className="flex items-center gap-3 text-xs">
-                      <span className="tabular-nums text-slate-500">{picked.size} of {fields.length}</span>
-                      <button type="button" className="font-medium text-violet-700 hover:underline disabled:text-slate-400 disabled:no-underline" disabled={picked.size === fields.length} onClick={() => toggle(fields.map((f) => f.key), true)}>All</button>
-                      <button type="button" className="font-medium text-violet-700 hover:underline disabled:text-slate-400 disabled:no-underline" disabled={picked.size === 0} onClick={() => toggle(fields.map((f) => f.key), false)}>None</button>
-                    </div>
-                  </div>
-                  <div className="space-y-3 px-4 py-3">
-                    {groups.map(([group, list]) => {
-                      const on = list.filter((f) => picked.has(f.key)).length;
-                      return (
-                        <div key={group}>
-                          <label className="mb-1.5 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
-                            <input
-                              type="checkbox"
-                              className="h-3.5 w-3.5 accent-violet-600"
-                              checked={on === list.length}
-                              ref={(el) => { if (el) el.indeterminate = on > 0 && on < list.length; }}
-                              onChange={(e) => toggle(list.map((f) => f.key), e.target.checked)}
-                            />
-                            {group}
-                          </label>
-                          <div className="grid grid-cols-1 gap-x-4 gap-y-1 pl-5 sm:grid-cols-2">
-                            {list.map((f) => (
-                              <label key={f.key} className="flex items-center gap-2 rounded py-0.5 text-sm text-slate-700">
-                                <input type="checkbox" className="h-4 w-4 accent-violet-600" checked={picked.has(f.key)} onChange={(e) => toggle([f.key], e.target.checked)} />
-                                {f.label}
+                <div className="mt-4 rounded-xl border border-slate-200">
+                  <button
+                    type="button"
+                    aria-expanded={fieldsOpen}
+                    aria-controls="dl-fields"
+                    onClick={() => setFieldsOpen((o) => !o)}
+                    className={`flex w-full items-center gap-3 rounded-xl px-4 py-3 text-left transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-300 ${fieldsOpen ? 'rounded-b-none border-b border-slate-100' : ''}`}
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm font-semibold text-ink">Fields to include</span>
+                      <span className={`block truncate text-xs ${noneChosen ? 'text-red-600' : 'text-slate-500'}`}>
+                        {fieldsSummary}
+                        {leftOut.length > 0 && !noneChosen && <> · leaving out {leftOut.join(', ')}</>}
+                      </span>
+                    </span>
+                    <svg className={`h-4 w-4 shrink-0 text-slate-400 transition-transform duration-200 ${fieldsOpen ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+                  </button>
+
+                  {fieldsOpen && (
+                    <div id="dl-fields" role="group" aria-label="Fields to include">
+                      <div className="flex items-center justify-end gap-3 px-4 pt-2.5 text-xs">
+                        <button type="button" className="font-medium text-violet-700 hover:underline disabled:text-slate-400 disabled:no-underline" disabled={picked.size === fields.length} onClick={() => toggle(fields.map((f) => f.key), true)}>Tick all</button>
+                        <button type="button" className="font-medium text-violet-700 hover:underline disabled:text-slate-400 disabled:no-underline" disabled={picked.size === 0} onClick={() => toggle(fields.map((f) => f.key), false)}>Untick all</button>
+                      </div>
+                      <div className="max-h-64 space-y-3 overflow-y-auto overscroll-contain px-4 pb-3 pt-1">
+                        {groups.map(([group, list]) => {
+                          const on = list.filter((f) => picked.has(f.key)).length;
+                          return (
+                            <div key={group}>
+                              <label className="mb-1.5 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                                <input
+                                  type="checkbox"
+                                  className="h-3.5 w-3.5 accent-violet-600"
+                                  checked={on === list.length}
+                                  ref={(el) => { if (el) el.indeterminate = on > 0 && on < list.length; }}
+                                  onChange={(e) => toggle(list.map((f) => f.key), e.target.checked)}
+                                />
+                                {group}
                               </label>
-                            ))}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
+                              <div className="grid grid-cols-1 gap-x-4 gap-y-1 pl-5 sm:grid-cols-2">
+                                {list.map((f) => (
+                                  <label key={f.key} className="flex items-center gap-2 rounded py-0.5 text-sm text-slate-700">
+                                    <input type="checkbox" className="h-4 w-4 accent-violet-600" checked={picked.has(f.key)} onChange={(e) => toggle([f.key], e.target.checked)} />
+                                    {f.label}
+                                  </label>
+                                ))}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
               {noneChosen && <p className="mt-2 text-xs text-red-600">Tick at least one field to download.</p>}
