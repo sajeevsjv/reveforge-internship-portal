@@ -144,13 +144,14 @@ export function DownloadProvider({ children }) {
                     <svg className={`h-4 w-4 shrink-0 text-slate-400 transition-transform duration-200 ${fieldsOpen ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
                   </button>
 
+                  {/* No scroll box of its own: the dialog body is the one place that scrolls, so every field can be reached. */}
                   {fieldsOpen && (
                     <div id="dl-fields" role="group" aria-label="Fields to include">
                       <div className="flex items-center justify-end gap-3 px-4 pt-2.5 text-xs">
                         <button type="button" className="font-medium text-violet-700 hover:underline disabled:text-slate-400 disabled:no-underline" disabled={picked.size === fields.length} onClick={() => toggle(fields.map((f) => f.key), true)}>Tick all</button>
                         <button type="button" className="font-medium text-violet-700 hover:underline disabled:text-slate-400 disabled:no-underline" disabled={picked.size === 0} onClick={() => toggle(fields.map((f) => f.key), false)}>Untick all</button>
                       </div>
-                      <div className="max-h-64 space-y-3 overflow-y-auto overscroll-contain px-4 pb-3 pt-1">
+                      <div className="space-y-3 px-4 pb-3 pt-1">
                         {groups.map(([group, list]) => {
                           const on = list.filter((f) => picked.has(f.key)).length;
                           return (
