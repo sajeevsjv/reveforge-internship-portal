@@ -4,7 +4,9 @@ import { Student, ASSIGNABLE_STATUSES } from '../models/Student.js';
 import { ApiError } from '../utils/ApiError.js';
 import { loadDay } from './day.controller.js';
 import { seatsTaken } from '../services/participant.service.js';
-import { latestCalls } from '../services/call.service.js';
+import { latestCalls, callingFilter, callGroup, followUpDue, endOfToday } from '../services/call.service.js';
+import { InternshipDay } from '../models/InternshipDay.js';
+import { todayUtc } from './day.controller.js';
 
 const str = (v) => (v === undefined || v === null ? '' : String(v).trim());
 const text = (v) => str(v).replace(/\r\n?/g, '\n').slice(0, 1000);
@@ -137,3 +139,60 @@ export async function availableForDay(req, res) {
     seatsLeft: Math.max(0, day.capacity - taken),
   });
 }
+
+// Who to call next, in order: follow-ups that are due, then "not sure", then not reached, then never called.
+const PRIORITY = { followup: 0, not_sure: 1, not_reached: 2, not_called: 3 };
+const QUEUE_SIZE = 8;
+
+/**
+ * GET /calls/overview?day= — the dashboard's call card for one open internship day
+ * (default: the nearest upcoming one): counts per call result, seats, a "call next" queue
+ * and the latest calls logged.
+ */
+export async function callsOverview(req, res) {
+  const days = await InternshipDay.find({ status: { $ne: 'completed' }, date: { $gte: todayUtc() } })
+    .sort({ date: 1 }).select('title date capacity status').lean();
+  if (!days.length) return res.json({ day: null, days: [] });
+  const wanted = str(req.query.day);
+  const day = days.find((d) => String(d._id) === wanted) || days[0];
+
+  const { filter, summaries, counts } = await callingFilter({}, day, '');
+  const [students, taken, recentRaw] = await Promise.all([
+    Student.find(filter).select('name phone course department college internshipStatus internship.day').populate('college', 'name').lean(),
+    seatsTaken(day._id),
+    CallLog.find({ day: day._id }).sort({ createdAt: -1 }).limit(6).populate('student', 'name').populate('calledBy', 'name').lean(),
+  ]);
+
+  const until = endOfToday();
+  let availableNotAdded = 0;
+  const queue = [];
+  for (const s of students) {
+    const call = summaries.get(String(s._id)) || null;
+    const onDay = String(s.internship?.day || '') === String(day._id);
+    const group = callGroup(call);
+    if (group === 'available' && !onDay) availableNotAdded += 1;
+    if (onDay) continue; // already added: nothing left to ask
+    const key = followUpDue(call, until) ? 'followup' : group;
+    if (!(key in PRIORITY)) continue;
+    queue.push({ ...s, call, reason: key });
+  }
+  // Within a group: earliest follow-up first, then the longest since the last call, then by name.
+  queue.sort((a, b) => PRIORITY[a.reason] - PRIORITY[b.reason]
+    || (new Date(a.call?.followUpAt || 0) - new Date(b.call?.followUpAt || 0))
+    || (new Date(a.call?.at || 0) - new Date(b.call?.at || 0))
+    || a.name.localeCompare(b.name));
+
+  res.json({
+    day: { ...day, taken, seatsLeft: Math.max(0, day.capacity - taken) },
+    days,
+    counts,
+    availableNotAdded,
+    queue: queue.slice(0, QUEUE_SIZE),
+    queueTotal: queue.length,
+    recent: recentRaw.filter((c) => c.student).map((c) => ({
+      _id: c._id, student: c.student, status: c.status, availability: c.availability || null,
+      remarks: c.remarks || '', at: c.createdAt, by: c.calledBy?.name || null,
+    })),
+  });
+}
+

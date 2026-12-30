@@ -5,6 +5,8 @@ import PageHeader from '../components/PageHeader';
 import Spinner from '../components/Spinner';
 import { formatDay, formatDayLong, ordinalYear } from '../utils/format';
 import WarningCards from '../components/WarningCards';
+import CallStatusCard from '../components/CallStatusCard';
+import { useAuth } from '../context/AuthContext';
 
 const CARDS = [
   { key: 'total', label: 'Total students', color: 'text-ink' },
@@ -164,6 +166,7 @@ function DayCard({ label, day, current = false }) {
 
 export default function Dashboard() {
   const navigate = useNavigate();
+  const { isAdmin } = useAuth();
   const { data, isLoading } = useQuery({ queryKey: ['dashboard'], queryFn: () => api.get('/stats/dashboard').then((r) => r.data) });
   const { data: warnings } = useQuery({ queryKey: ['warnings'], queryFn: () => api.get('/stats/warnings').then((r) => r.data.cards) });
   if (isLoading) return <Spinner page />;
@@ -174,6 +177,7 @@ export default function Dashboard() {
   return (
     <>
       <PageHeader title="Dashboard" subtitle={`One-day internship program · ${data.org.venue}`} />
+      {isAdmin && <CallStatusCard />}
       <WarningCards cards={warnings} />
       <div className={`mb-6 grid gap-4 ${data.currentDay ? 'lg:grid-cols-2' : ''}`}>
         {data.currentDay && <DayCard label="Today's internship" day={data.currentDay} current />}

@@ -19,7 +19,7 @@ const PRESETS = [
   ['Next week', () => at10(7)],
 ];
 
-export const CALL_QUERY_KEYS = ['student-calls', 'students', 'day-available', 'day-warnings', 'warnings', 'report'];
+export const CALL_QUERY_KEYS = ['student-calls', 'students', 'day-available', 'day-warnings', 'warnings', 'report', 'calls-overview'];
 
 /**
  * Inline editor for a logged call: lead status (call result + availability), comment and follow-up.
