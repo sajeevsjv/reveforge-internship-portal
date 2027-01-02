@@ -7,6 +7,7 @@ import { formatDay, formatDayLong, ordinalYear } from '../utils/format';
 import WarningCards from '../components/WarningCards';
 import CallStatusCard from '../components/CallStatusCard';
 import { useAuth } from '../context/AuthContext';
+import AttendanceSummary from '../components/AttendanceSummary';
 
 const CARDS = [
   { key: 'total', label: 'Total students', color: 'text-ink' },
@@ -116,8 +117,58 @@ function InternshipsSection({ data, onOpen }) {
   );
 }
 
-/** Today's internship (live progress) or the next scheduled one. */
-function DayCard({ label, day, current = false }) {
+/**
+ * Today's internship, shown first on the dashboard on the day itself: attendance at a glance
+ * (each number opens the day's list filtered to it) and how far marks entry has got.
+ */
+function TodayPanel({ day, venue }) {
+  const c = day.counts;
+  const marksPending = c.marksPending ?? c.present - c.scored;
+  const dayLink = (q) => `/days/${day._id}${q ? `?${q}` : ''}`;
+  return (
+    <section className="card mb-6 overflow-hidden border-violet-200" aria-labelledby="today-title">
+      <div className="bg-brand-gradient h-1" />
+      <div className="p-5 sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-wide text-violet-700">
+              <span className="relative flex h-2.5 w-2.5">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60 motion-reduce:hidden" />
+                <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-500" />
+              </span>
+              Today's internship
+              <span className="rounded-full bg-violet-50 px-2 py-0.5 normal-case tracking-normal capitalize text-violet-700">{day.status}</span>
+            </div>
+            <h2 id="today-title" className="mt-1.5 text-xl font-semibold text-ink">{day.title}</h2>
+            <p className="text-sm text-slate-500">{formatDayLong(day.date)} · {venue}</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Link className="btn-secondary" to={dayLink('tab=marks')}>Enter marks</Link>
+            <Link className="btn-primary" to={dayLink('tab=participants')}>Open day</Link>
+          </div>
+        </div>
+
+        <AttendanceSummary className="mt-5" counts={c} active={null} linkTo={(key) => dayLink(`tab=participants${key === 'all' ? '' : `&show=${key}`}`)} />
+
+        <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-slate-100 pt-4 text-sm">
+          <span>
+            <span className="font-semibold tabular-nums text-violet-700">{c.scored}</span>
+            <span className="text-slate-500"> of {c.present} present have all marks</span>
+          </span>
+          {marksPending > 0 && (
+            <Link className="font-medium text-amber-700 hover:underline" to={dayLink('tab=marks')}>{marksPending} still need marks →</Link>
+          )}
+          {c.avgPercentage != null && (
+            <span className="text-slate-500">Average score <span className="font-semibold tabular-nums text-ink">{c.avgPercentage}%</span></span>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/** The next scheduled internship. */
+function DayCard({ label, day }) {
   if (!day) {
     return (
       <div className="card flex items-center justify-between p-5">
@@ -129,37 +180,17 @@ function DayCard({ label, day, current = false }) {
       </div>
     );
   }
-  const c = day.counts;
-  const stats = current
-    ? [
-        ['Assigned', c.total, 'text-ink'],
-        ['Present', c.present, 'text-emerald-700'],
-        ['Absent', c.absent, 'text-amber-700'],
-        ['Attendance pending', c.pending, c.pending ? 'text-amber-700' : 'text-slate-400'],
-        ['Marks pending', c.marksPending ?? c.present - c.scored, (c.marksPending ?? c.present - c.scored) ? 'text-amber-700' : 'text-slate-400'],
-      ]
-    : [['Students assigned', `${c.total} / ${day.capacity}`, 'text-ink']];
   return (
-    <div className={`card p-5 ${current ? 'border-violet-300 ring-1 ring-violet-200' : ''}`}>
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 text-xs font-medium text-slate-500">
-            {current && <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />}
-            {label}
-            {current && <span className="rounded-full bg-violet-50 px-2 py-0.5 capitalize text-violet-700">{day.status}</span>}
-          </div>
-          <div className="mt-1 font-semibold text-ink">{day.title} · {formatDayLong(day.date)}</div>
+    <div className="card flex flex-wrap items-start justify-between gap-4 p-5">
+      <div>
+        <div className="text-xs font-medium text-slate-500">{label}</div>
+        <div className="mt-1 font-semibold text-ink">{day.title} · {formatDayLong(day.date)}</div>
+        <div className="mt-2 text-sm">
+          <span className="text-lg font-semibold tabular-nums text-ink">{day.counts.total} / {day.capacity}</span>{' '}
+          <span className="text-slate-500">Students assigned</span>
         </div>
-        <Link className={current ? 'btn-primary' : 'btn-secondary'} to={`/days/${day._id}`}>Open day</Link>
       </div>
-      <div className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-sm">
-        {stats.map(([l, v, tone]) => (
-          <div key={l}>
-            <span className={`text-lg font-semibold tabular-nums ${tone}`}>{v}</span>{' '}
-            <span className="text-slate-500">{l}</span>
-          </div>
-        ))}
-      </div>
+      <Link className="btn-secondary" to={`/days/${day._id}`}>Open day</Link>
     </div>
   );
 }
@@ -177,10 +208,11 @@ export default function Dashboard() {
   return (
     <>
       <PageHeader title="Dashboard" subtitle={`One-day internship program · ${data.org.venue}`} />
+      {/* On an internship day its progress comes first; the calls for the next day follow. */}
+      {data.currentDay && <TodayPanel day={data.currentDay} venue={data.org.venue} />}
       {isAdmin && <CallStatusCard />}
       <WarningCards cards={warnings} />
-      <div className={`mb-6 grid gap-4 ${data.currentDay ? 'lg:grid-cols-2' : ''}`}>
-        {data.currentDay && <DayCard label="Today's internship" day={data.currentDay} current />}
+      <div className="mb-6">
         <DayCard label="Next internship" day={data.nextDay} />
       </div>
       <div className="mb-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-5">

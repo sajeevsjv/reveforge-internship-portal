@@ -25,9 +25,14 @@ function parseDay(v) {
   return d;
 }
 
+/**
+ * Today's date in India (internship days are stored as that date at 00:00 UTC).
+ * Uses IST, not the server's clock: the host runs on UTC, which is still "yesterday" until 5:30 am IST.
+ */
+const IST_OFFSET_MS = 330 * 60 * 1000;
 export const todayUtc = () => {
-  const n = new Date();
-  return new Date(Date.UTC(n.getFullYear(), n.getMonth(), n.getDate()));
+  const n = new Date(Date.now() + IST_OFFSET_MS);
+  return new Date(Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate()));
 };
 
 export async function loadDay(id) {

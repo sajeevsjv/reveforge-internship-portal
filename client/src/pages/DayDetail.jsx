@@ -16,6 +16,7 @@ import { useAuth } from '../context/AuthContext';
 import { formatDateTime, formatDayLong, ordinalYear, todayInput, toInputDate } from '../utils/format';
 import { PhoneLinks } from '../components/callLabels';
 import { ROUNDS } from '../utils/scoring';
+import AttendanceSummary, { ATTENDANCE_KEYS } from '../components/AttendanceSummary';
 import WarningCards from '../components/WarningCards';
 import CourseLine from '../components/CourseLine';
 
@@ -60,7 +61,7 @@ function AttendanceButtons({ value, disabled, onChange }) {
   );
 }
 
-function ParticipantsTab({ day, isAdmin, onChanged, setNotice, onOpenMarks }) {
+function ParticipantsTab({ day, isAdmin, onChanged, setNotice, onOpenMarks, show = 'all', onShowAll }) {
   const location = useLocation();
   const backTo = { from: { path: location.pathname + location.search, label: `Back to ${day.title}` } };
   const { data, isLoading } = useQuery({
@@ -117,7 +118,8 @@ function ParticipantsTab({ day, isAdmin, onChanged, setNotice, onOpenMarks }) {
     });
 
   if (isLoading) return <Spinner />;
-  const items = data || [];
+  // `show` comes from the attendance numbers at the top: present, absent, pending (not marked) or all.
+  const items = (data || []).filter((s) => show === 'all' || s.internship.attendance === show);
   const allSelected = items.length > 0 && items.every((s) => selected.has(s._id));
   const toggle = (id) => {
     const next = new Set(selected);
@@ -129,6 +131,12 @@ function ParticipantsTab({ day, isAdmin, onChanged, setNotice, onOpenMarks }) {
 
   return (
     <div className="card overflow-hidden">
+      {show !== 'all' && (
+        <div className="flex flex-wrap items-center gap-3 border-b border-violet-100 bg-violet-50/70 px-4 py-2.5 text-sm text-violet-900">
+          <span>Showing <b>{items.length}</b> {SHOW_TEXT[show]} student{items.length === 1 ? '' : 's'}</span>
+          <button className="font-medium text-violet-700 hover:underline" onClick={onShowAll}>Show all {data?.length ?? 0}</button>
+        </div>
+      )}
       {canMarkAttendance && items.length > 0 && (
         <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 bg-slate-50 px-4 py-3 text-sm">
           <span className="text-slate-600">{selected.size ? `${selected.size} selected` : 'Select students to mark attendance in bulk'}</span>
@@ -220,7 +228,11 @@ function ParticipantsTab({ day, isAdmin, onChanged, setNotice, onOpenMarks }) {
               );
             })}
             {!items.length && (
-              <tr><td colSpan={colCount} className="td py-10 text-center text-slate-400">No students assigned yet.{isAdmin && !locked && ' Use the “Add students” tab.'}</td></tr>
+              <tr><td colSpan={colCount} className="td py-10 text-center text-slate-400">
+                {show !== 'all' && data?.length
+                  ? `No ${SHOW_TEXT[show]} students.`
+                  : <>No students assigned yet.{isAdmin && !locked && ' Use the “Add students” tab.'}</>}
+              </td></tr>
             )}
           </tbody>
         </table>
@@ -525,6 +537,8 @@ function AddStudentsTab({ day, seatsLeft, onAdded, setNotice }) {
 
 // ------------------------------------------------------------------ page
 
+const SHOW_TEXT = { present: 'present', absent: 'absent', pending: 'not marked' };
+
 export default function DayDetail() {
   const { id } = useParams();
   const { isAdmin } = useAuth();
@@ -536,6 +550,17 @@ export default function DayDetail() {
   const tab = params.get('tab') || (isAdmin ? 'participants' : 'marks');
   const setTab = (key) => setParams((p) => { const n = new URLSearchParams(p); n.set('tab', key); return n; }, { replace: true });
   const [marksOpened, setMarksOpened] = useState(!isAdmin || tab === 'marks');
+  // Which students the participants list shows, picked from the attendance numbers.
+  const show = ATTENDANCE_KEYS.includes(params.get('show')) ? params.get('show') : 'all';
+  const pickShow = (key) => {
+    setParams((p) => {
+      const n = new URLSearchParams(p);
+      n.set('tab', 'participants');
+      if (key === 'all' || key === show) n.delete('show'); else n.set('show', key);
+      return n;
+    }, { replace: true });
+    requestAnimationFrame(() => document.getElementById('day-tabs')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  };
   const openTab = (key) => {
     if (key === 'marks') setMarksOpened(true);
     setTab(key);
@@ -617,7 +642,7 @@ export default function DayDetail() {
     <>
       <Link to="/days" className="text-sm text-violet-700 hover:underline">← All internship days</Link>
       <div className="mb-6 mt-3 flex flex-wrap items-start justify-between gap-4">
-        <div>
+        <div className="order-1">
           <div className="flex items-center gap-3">
             <h1 className="text-2xl font-semibold text-ink">{day.title}</h1>
             <DayStatusBadge status={day.status} />
@@ -630,7 +655,9 @@ export default function DayDetail() {
           </p>
           {day.notes && <p className="mt-1 text-sm text-slate-600">📝 {day.notes}</p>}
         </div>
-        <div className="flex flex-wrap gap-2">
+        {/* Attendance at a glance: right under the title on phones, under the buttons on wider screens. */}
+        <AttendanceSummary className="order-2 w-full md:order-3" counts={c} active={tab === 'participants' ? show : null} onPick={pickShow} />
+        <div className="order-3 flex flex-wrap gap-2 md:order-2">
           <button className="btn-primary" onClick={() => download({
             url: `/reports/day/${id}/result-sheet.pdf`,
             fileName: `result-sheet-${slug(day.title)}.pdf`,
@@ -732,12 +759,9 @@ export default function DayDetail() {
 
       {editing && <DayForm initial={day} marksEntered={day.marksEntered} onSubmit={save} onCancel={() => setEditing(false)} />}
 
-      <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+      <div className="mb-6 grid grid-cols-3 gap-3">
         {[
           ['Seats filled', `${c.total} / ${day.capacity}`, 'text-ink'],
-          ['Present', c.present, 'text-emerald-700'],
-          ['Absent', c.absent, 'text-amber-700'],
-          ['Attendance pending', c.pending, c.pending ? 'text-amber-700' : 'text-slate-400'],
           ['Marks pending', c.marksPending ?? c.present - c.scored, (c.marksPending ?? c.present - c.scored) ? 'text-amber-700' : 'text-slate-400', `${c.scored} of ${c.present} present marked`],
           ['Avg score', c.avgPercentage != null ? `${c.avgPercentage}%` : '—', 'text-violet-700'],
         ].map(([label, value, tone, hint]) => (
@@ -751,7 +775,7 @@ export default function DayDetail() {
 
       <WarningCards key={id} cards={warnings?.cards} />
 
-      <div className="mb-4 flex gap-1 overflow-x-auto shadow-[inset_0_-1px_0_#e2e8f0] [scrollbar-width:none]">
+      <div id="day-tabs" className="mb-4 flex scroll-mt-4 gap-1 overflow-x-auto shadow-[inset_0_-1px_0_#e2e8f0] [scrollbar-width:none]">
         {[
           ['participants', `Participants (${c.total})`],
           ['marks', `Enter marks (${c.scored} / ${c.total - c.absent})`],
@@ -786,7 +810,7 @@ export default function DayDetail() {
       ) : tab === 'file' && isAdmin && !locked ? (
         <AssignFromFile day={day} setNotice={setNotice} onAssigned={() => { refresh(); setTab('participants'); }} />
       ) : (
-        <ParticipantsTab day={day} isAdmin={isAdmin} setNotice={setNotice} onChanged={refresh} onOpenMarks={() => openTab('marks')} />
+        <ParticipantsTab day={day} isAdmin={isAdmin} setNotice={setNotice} onChanged={refresh} onOpenMarks={() => openTab('marks')} show={show} onShowAll={() => pickShow('all')} />
       )}
     </>
   );
